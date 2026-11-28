@@ -48,6 +48,9 @@ _seed_self() {
 
 @test "devices set_state: flips state, preserves other fields" {
     _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
     _devices_set_state db1 suspended suspend
     [ "$(_state_of db1)" = "suspended" ]
     [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db1)" ip)" = "10.0.0.3" ]
@@ -57,6 +60,9 @@ _seed_self() {
 
 @test "devices set_state: unknown alias fails without touching nodes.db" {
     _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
     _before="$(cat "$NODES_DB")"
     run _devices_set_state nosuch active resume
     [ "$status" -ne 0 ]
@@ -73,34 +79,40 @@ _seed_self() {
     [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db1)" ip)" = "10.0.0.99" ]
 }
 
-@test "nodes_commit_push: no-op when nodes.db is unchanged" {
+@test "registry_nodes_update_ips: updates multiple nodes in one transaction" {
+    _seed_node db1 10.0.0.3 active
+    _seed_node db2 10.0.0.4 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
+
+    run registry_nodes_update_ips db1 10.0.0.9 db2 10.0.0.10
+    [ "$status" -eq 0 ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db1)" ip)" = "10.0.0.9" ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db2)" ip)" = "10.0.0.10" ]
+    [ "$(git -C "$REGISTRY_DIR" rev-parse main)" = "$(git -C "$HOME/origin.git" rev-parse main)" ]
+    [ -z "$(git -C "$REGISTRY_DIR" branch --list 'chore/*')" ]
+}
+
+@test "registry_nodes_update_ips: invalid alias rolls back entire batch" {
     _seed_node db1 10.0.0.3 active
     git -C "$REGISTRY_DIR" add nodes.db
-    git -C "$REGISTRY_DIR" commit -q -m "seed"
+    git -C "$REGISTRY_DIR" commit -q -m seed
     git -C "$REGISTRY_DIR" push -q origin main
-    run _nodes_commit_push "should be a no-op"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"unchanged"* ]]
-}
+    _before="$(cat "$NODES_DB")"
 
-@test "nodes_commit_push: commits and pushes when nodes.db changed" {
-    _seed_node db1 10.0.0.3 active
-    run _nodes_commit_push "chore: test"
-    [ "$status" -eq 0 ]
-    _head_subject="$(git -C "$REGISTRY_DIR" log -1 --pretty=%s)"
-    [ "$_head_subject" = "chore: test" ]
-    _remote_head="$(git -C "$HOME/origin.git" rev-parse main)"
-    _local_head="$(git -C "$REGISTRY_DIR" rev-parse main)"
-    [ "$_remote_head" = "$_local_head" ]
+    run registry_nodes_update_ips db1 10.0.0.9 missing 10.0.0.10
+    [ "$status" -ne 0 ]
+    [ "$(cat "$NODES_DB")" = "$_before" ]
+    [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "main" ]
+    [ -z "$(git -C "$REGISTRY_DIR" branch --list 'chore/*')" ]
 }
-
 _seed_foreign_alias() {
     printf '\nnode_id: nid-old\nalias: db1\nuser: u\nport: 8022\nos: debian\nkind: server\nroot: no\nhostkey: SHA256:oldkey\nip: 10.0.0.3\nstate: active\n' >> "$NODES_DB"
     git -C "$REGISTRY_DIR" add nodes.db
     git -C "$REGISTRY_DIR" commit -q -m "seed"
     git -C "$REGISTRY_DIR" push -q origin main
 }
-
 @test "registry_write: genuine collision without consent aborts and restores main" {
     _seed_foreign_alias
     run _registry_write "nid-new" db1 u 22 debian server no 10.0.0.9
@@ -164,3 +176,121 @@ _seed_foreign_alias() {
     [ "$(git -C "$REGISTRY_DIR" rev-parse HEAD)" = "$_before" ]
     [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "main" ]
 }
+
+@test "registry_node_add: writes and publishes a new node" {
+    run registry_node_add db1 10.0.0.3 u 8022
+    [ "$status" -eq 0 ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db1)" ip)" = "10.0.0.3" ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db1)" state)" = "active" ]
+    [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "main" ]
+    [ "$(git -C "$HOME/origin.git" rev-parse main)" = "$(git -C "$REGISTRY_DIR" rev-parse main)" ]
+    [ -z "$(git -C "$REGISTRY_DIR" branch --list 'chore/*')" ]
+}
+
+@test "registry_node_add: duplicate alias fails without changing the registry" {
+    _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
+    _before="$(cat "$NODES_DB")"
+    run registry_node_add db1 10.0.0.9 u 8022
+    [ "$status" -ne 0 ]
+    [ "$(cat "$NODES_DB")" = "$_before" ]
+    [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "main" ]
+    [ -z "$(git -C "$REGISTRY_DIR" branch --list 'chore/*')" ]
+}
+
+@test "registry_node_update: changes fields and preserves other metadata" {
+    _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
+    run registry_node_update db1 ip 10.0.0.9 state suspended
+    [ "$status" -eq 0 ]
+    _row="$(blockdb_get "$NODES_DB" alias db1)"
+    [ "$(blockdb_field "$_row" ip)" = "10.0.0.9" ]
+    [ "$(blockdb_field "$_row" state)" = "suspended" ]
+    [ "$(blockdb_field "$_row" kind)" = "phone" ]
+    [ "$(git -C "$HOME/origin.git" rev-parse main)" = "$(git -C "$REGISTRY_DIR" rev-parse main)" ]
+}
+
+@test "registry_node_update: renames alias without leaving the old record" {
+    _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
+    run registry_node_update db1 alias db2
+    [ "$status" -eq 0 ]
+    [ -z "$(blockdb_get "$NODES_DB" alias db1)" ]
+    [ -n "$(blockdb_get "$NODES_DB" alias db2)" ]
+    [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "main" ]
+}
+
+@test "registry_node_update: invalid state rolls back candidate and branch" {
+    _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
+    _before="$(cat "$NODES_DB")"
+    run registry_node_update db1 state invalid
+    [ "$status" -ne 0 ]
+    [ "$(cat "$NODES_DB")" = "$_before" ]
+    [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "main" ]
+    [ -z "$(git -C "$REGISTRY_DIR" branch --list 'chore/*')" ]
+}
+
+@test "registry_node_update: identical value does not create a commit" {
+    _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
+    _before="$(git -C "$REGISTRY_DIR" rev-parse HEAD)"
+    run registry_node_update db1 state active
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$REGISTRY_DIR" rev-parse HEAD)" = "$_before" ]
+    [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "main" ]
+}
+
+@test "registry_node_remove: removes and publishes a node" {
+    _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
+    run registry_node_remove db1
+    [ "$status" -eq 0 ]
+    [ -z "$(blockdb_get "$NODES_DB" alias db1)" ]
+    [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "main" ]
+    [ "$(git -C "$HOME/origin.git" rev-parse main)" = "$(git -C "$REGISTRY_DIR" rev-parse main)" ]
+}
+
+@test "registry transaction refuses dirty worktree without overwriting local edits" {
+    _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
+
+    printf '\n# local uncommitted edit\n' >> "$NODES_DB"
+    _before="$(cat "$NODES_DB")"
+
+    run registry_node_update db1 ip 10.0.0.9
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"worktree is dirty"* ]]
+    [ "$(cat "$NODES_DB")" = "$_before" ]
+    [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "main" ]
+    [ -z "$(git -C "$REGISTRY_DIR" branch --list 'chore/*')" ]
+}
+
+@test "registry transaction refuses to run outside main" {
+    _seed_node db1 10.0.0.3 active
+    git -C "$REGISTRY_DIR" add nodes.db
+    git -C "$REGISTRY_DIR" commit -q -m seed
+    git -C "$REGISTRY_DIR" push -q origin main
+    git -C "$REGISTRY_DIR" checkout -q -b local/inspection
+
+    run registry_node_update db1 ip 10.0.0.9
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"must be on main"* ]]
+    [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = "local/inspection" ]
+    [ -z "$(git -C "$REGISTRY_DIR" branch --list 'chore/*')" ]
+}
+# End of devices tests.

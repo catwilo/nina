@@ -4,32 +4,26 @@
 _do_devices() {
     _dev_sub="${1:-list}"
     case "$_dev_sub" in
-        list|all|add|edit|rename|remove|update-ip|refresh-ips|suspend|resume|node-set|node-add|registry-set|hostkey-refresh) shift || true ;;
+        list|all|add|edit|rename|remove|update-ip|refresh-ips|suspend|resume|node-set|node-add|registry-set|hostkey-refresh|hostkey-accept) shift || true ;;
         -h|--help) _devices_usage >&2; exit 0 ;;
         *) printf '[ERROR] unknown devices subcommand: %s\n' "$_dev_sub" >&2; _devices_usage >&2; exit 1 ;;
     esac
     case "$_dev_sub" in
         list) _devices_list ;;
-        all)  _devices_all ;;
-        node-set)     _devices_node_set "$@" ;;
-        node-add)     _devices_node_add "$@" ;;
+        all) _devices_all ;;
+        node-set) _devices_node_set "$@" ;;
+        node-add) _devices_node_add "$@" ;;
         registry-set) _devices_registry_set "$@" ;;
-        *) (
-            case "$_dev_sub" in
-                add)             _devices_add "$@" ;;
-                edit)            _devices_edit "$@" ;;
-                rename)          _devices_rename "$@" ;;
-                remove)          _devices_remove "$@" ;;
-                update-ip)       _devices_update_ip "$@" ;;
-                refresh-ips)     _devices_refresh_ips ;;
-                suspend)         _devices_set_state "${1:-}" suspended suspend ;;
-                resume)          _devices_set_state "${1:-}" active resume ;;
-                hostkey-refresh) _devices_hostkey_refresh ;;
-            esac
-        )
-        _dev_rc=$?
-        [ "$_dev_rc" -eq 0 ] && _nodes_commit_push "chore(nodes): $_dev_sub $*"
-        return $_dev_rc ;;
+        add) _devices_add "$@" ;;
+        edit) _devices_edit "$@" ;;
+        rename) _devices_rename "$@" ;;
+        remove) _devices_remove "$@" ;;
+        update-ip) _devices_update_ip "$@" ;;
+        suspend) _devices_set_state "${1:-}" suspended suspend ;;
+        resume) _devices_set_state "${1:-}" active resume ;;
+        refresh-ips) _devices_refresh_ips ;;
+        hostkey-refresh) _devices_hostkey_refresh ;;
+        hostkey-accept) _devices_hostkey_accept "$@" ;;
     esac
 }
 
@@ -51,7 +45,9 @@ subcommands:
   node-set <alias> [user] [port] [os] [kind] [root]  set THIS node identity
   node-add <node-id> <alias> <user> <port> <os> <kind> <root>  register another node
   registry-set <node-id> <alias> [user] [port] [os] [kind] [root]  edit any node
-  hostkey-refresh   refresh SSH host keys
+  hostkey-refresh   discover and compare SSH host keys; never changes trust
+  hostkey-accept <alias> <SHA256-fingerprint>
+                    accept only after independent verification; must match a fresh scan
 USAGE
 }
 
@@ -67,8 +63,10 @@ _devices_emit() {
 }
 
 _devices_require_db() {
-    [ -f "$NODES_DB" ] && [ -s "$NODES_DB" ] && return 0
-    [ "${1:-}" = quiet ] || printf '[ERROR] nodes.db missing or empty: %s\n' "$NODES_DB" >&2
+    if [ -f "$NODES_DB" ] && [ -s "$NODES_DB" ]; then
+        return 0
+    fi
+    printf '[ERROR] nodes.db missing or empty: %s\n' "$NODES_DB" >&2
     return 1
 }
 
@@ -117,12 +115,9 @@ _devices_all() {
 }
 
 _devices_add() {
-    [ $# -ge 3 ] || { printf 'usage: nina devices add <alias> <ip> <user> [port]\n' >&2; exit 1; }
+    [ $# -ge 3 ] || { printf 'usage: nina devices add <alias> <ip> <user> [port]\n' >&2; return 1; }
     _alias="$1"; _ip="$2"; _user="$3"; _port="${4:-8022}"
-    if [ -f "$NODES_DB" ] && [ -n "$(blockdb_get "$NODES_DB" alias "$_alias")" ]; then
-        log ERROR "alias '$_alias' already exists -- use edit or rename"; exit 1
-    fi
-    blockdb_upsert "$NODES_DB" alias "$_alias" "$(printf 'alias: %s\nip: %s\nuser: %s\nport: %s\nos: android\nkind: phone\nroot: no\nhostkey: \nnode_id: \nstate: active\n' "$_alias" "$_ip" "$_user" "$_port")"
+    registry_node_add "$_alias" "$_ip" "$_user" "$_port" || return $?
     log OK "registered '$_alias' ip=$_ip user=$_user port=$_port"
     if reachable_ssh "$_ip" "$_port"; then
         log OK "ssh check: $_ip:$_port reachable"
@@ -132,11 +127,11 @@ _devices_add() {
 }
 
 _devices_edit() {
-    [ $# -ge 1 ] || { printf 'usage: nina devices edit <alias>\n' >&2; exit 1; }
+    [ $# -ge 1 ] || { printf 'usage: nina devices edit <alias>\n' >&2; return 1; }
     _alias="$1"
     [ -f "$NODES_DB" ] || { printf '[INFO] no devices registered\n' >&2; return 0; }
     _row="$(blockdb_get "$NODES_DB" alias "$_alias")"
-    [ -n "$_row" ] || { log ERROR "unknown alias: '$_alias'"; exit 1; }
+    [ -n "$_row" ] || { log ERROR "unknown alias: '$_alias'"; return 1; }
     _cur_alias="$(blockdb_field "$_row" alias)"
     _cur_ip="$(blockdb_field "$_row" ip)"
     _cur_user="$(blockdb_field "$_row" user)"
@@ -146,133 +141,114 @@ _devices_edit() {
     _new_ip="$(_prompt_field "ip" "$_cur_ip")"
     _new_user="$(_prompt_field "user" "$_cur_user")"
     _new_port="$(_prompt_field "port" "$_cur_port")"
-    _new="$(printf '%s\n' "$_row" | awk -v a="$_new_alias" -v i="$_new_ip" -v u="$_new_user" -v p="$_new_port" '
-        /^alias:/ { print "alias: " a; next }
-        /^ip:/    { print "ip: " i;    next }
-        /^user:/  { print "user: " u;  next }
-        /^port:/  { print "port: " p;  next }
-        { print }
-    ')"
-    [ "$_new_alias" != "$_cur_alias" ] && blockdb_remove "$NODES_DB" alias "$_cur_alias"
-    blockdb_upsert "$NODES_DB" alias "$_new_alias" "$_new"
+    registry_node_update "$_alias" \
+        alias "$_new_alias" ip "$_new_ip" user "$_new_user" port "$_new_port" || return $?
+    known_hosts_sync_device "$_new_alias" "$_cur_ip" "$_new_ip" "$_cur_port"
     log OK "updated '$_alias' -> alias=$_new_alias ip=$_new_ip"
 }
 
 _devices_rename() {
-    [ $# -ge 2 ] || { printf 'usage: nina devices rename <old> <new>\n' >&2; exit 1; }
+    [ $# -ge 2 ] || { printf 'usage: nina devices rename <old> <new>\n' >&2; return 1; }
     _old="$1"; _new="$2"
-    [ -f "$NODES_DB" ] || { printf '[INFO] no devices registered\n' >&2; return 0; }
-    _row="$(blockdb_get "$NODES_DB" alias "$_old")"
-    [ -n "$_row" ] || { log ERROR "unknown alias: '$_old'"; exit 1; }
-    blockdb_remove "$NODES_DB" alias "$_old"
-    blockdb_upsert "$NODES_DB" alias "$_new" \
-        "$(printf '%s\n' "$_row" | awk -v na="$_new" '/^alias:/ { print "alias: " na; next } { print }')"
+    registry_node_update "$_old" alias "$_new" || return $?
     log OK "renamed '$_old' -> '$_new'"
 }
 
 _devices_remove() {
-    [ $# -ge 1 ] || { printf 'usage: nina devices remove <alias> [alias...]\n' >&2; exit 1; }
+    [ $# -ge 1 ] || { printf 'usage: nina devices remove <alias> [alias...]\n' >&2; return 1; }
     [ -f "$NODES_DB" ] || { printf '[INFO] no devices registered\n' >&2; return 0; }
+    _rm_entries=""
     for _alias in "$@"; do
         _row="$(blockdb_get "$NODES_DB" alias "$_alias")"
-        if [ -z "$_row" ]; then log WARN "unknown alias: '$_alias' -- skipping"; continue; fi
+        [ -n "$_row" ] || continue
         _ip="$(blockdb_field "$_row" ip)"
         _port="$(blockdb_field "$_row" port)"; [ -n "$_port" ] || _port=8022
-        blockdb_remove "$NODES_DB" alias "$_alias"
-        [ -n "$_ip" ] && known_hosts_remove_ip "$_ip" "$_port"
+        _rm_entries="${_rm_entries}${_ip} ${_port}
+"
     done
+    registry_node_remove "$@" || return $?
+    printf '%s' "$_rm_entries" |
+        while read -r _ip _port; do
+            [ -n "$_ip" ] || continue
+            known_hosts_remove_ip "$_ip" "$_port"
+        done
 }
 
 _devices_update_ip() {
-    [ $# -ge 2 ] || { printf 'usage: nina devices update-ip <alias> <newip>\n' >&2; exit 1; }
+    [ $# -ge 2 ] || { printf 'usage: nina devices update-ip <alias> <newip>\n' >&2; return 1; }
     _alias="$1"; _new_ip="$2"
     [ -f "$NODES_DB" ] || { printf '[INFO] no devices registered\n' >&2; return 0; }
     _row="$(blockdb_get "$NODES_DB" alias "$_alias")"
-    [ -n "$_row" ] || { log ERROR "unknown alias: '$_alias'"; exit 1; }
+    [ -n "$_row" ] || { log ERROR "unknown alias: '$_alias'"; return 1; }
     _old_ip="$(blockdb_field "$_row" ip)"
     _port="$(blockdb_field "$_row" port)"; [ -n "$_port" ] || _port=8022
+    registry_node_update "$_alias" ip "$_new_ip" || return $?
     known_hosts_sync_device "$_alias" "$_old_ip" "$_new_ip" "$_port"
-    blockdb_upsert "$NODES_DB" alias "$_alias" \
-        "$(printf '%s\n' "$_row" | awk -v nip="$_new_ip" '/^ip:/ { print "ip: " nip; next } { print }')"
     log OK "updated '$_alias': ip $_old_ip -> $_new_ip"
 }
 
 _devices_refresh_ips() {
-    [ -f "$NODES_DB" ] && [ -s "$NODES_DB" ] || { log WARN "no nodes.db -- nothing to refresh"; return 0; }
-    _dir="$(dirname "$NODES_DB")"
-    if [ -d "$_dir/.git" ]; then
-        ( cd "$_dir" && git pull --rebase origin main >/dev/null 2>&1 ) || true
-    fi
+    [ -f "$NODES_DB" ] && [ -s "$NODES_DB" ] || {
+        log WARN "no nodes.db -- nothing to refresh"
+        return 0
+    }
+
     _my_nid="$(node_id)"
     _my_ip="$(detect_tailscale_ip 2>/dev/null || true)"
-    if [ -n "$_my_ip" ]; then
-        blockdb_aliases "$NODES_DB" | while IFS= read -r _alias; do
-            [ -n "$_alias" ] || continue
-            _blk="$(blockdb_get "$NODES_DB" alias "$_alias")"
-            [ -n "$_blk" ] || continue
-            [ "$(blockdb_field "$_blk" node_id)" = "$_my_nid" ] || continue
-            blockdb_upsert "$NODES_DB" alias "$_alias" \
-                "$(printf '%s\n' "$_blk" | awk -v nip="$_my_ip" '/^ip:/ { print "ip: " nip; next } { print }')"
-            log OK "refresh $_alias (local): ip -> $_my_ip"
-        done
+    _ts_json=""
+
+    if has_cmd tailscale && has_cmd jq; then
+        _ts_json="$(tailscale status --json 2>/dev/null || true)"
     else
-        log WARN "no tailscale IP on tun0 -- local row not updated"
+        log INFO "tailscale CLI or jq unavailable -- peer IP refresh skipped"
     fi
-    has_cmd tailscale || { log INFO "tailscale CLI not available -- peer IPs unchanged"; return 0; }
-    has_cmd jq || { log WARN "jq missing -- peer refresh skipped"; return 0; }
-    _ts_json="$(tailscale status --json 2>/dev/null)"
-    [ -n "$_ts_json" ] || { log WARN "tailscale status --json empty"; return 0; }
-    blockdb_aliases "$NODES_DB" | while IFS= read -r _alias; do
-        [ -n "$_alias" ] || continue
+
+    set --
+    _refresh_count=0
+
+    for _alias in $(blockdb_aliases "$NODES_DB"); do
         _blk="$(blockdb_get "$NODES_DB" alias "$_alias")"
         [ -n "$_blk" ] || continue
-        [ "$(blockdb_field "$_blk" node_id)" = "$_my_nid" ] && continue
-        [ -n "$(blockdb_field "$_blk" ip)" ] && continue
-        _ip="$(printf '%s' "$_ts_json" | jq -r --arg h "$_alias" '.Peer // {} | to_entries[] | .value | select(.HostName == $h) | .TailscaleIPs[0] // empty' 2>/dev/null | head -1)"
-        if [ -z "$_ip" ] || [ "$_ip" = "null" ]; then
-            log WARN "refresh $_alias: not in tailscale status"; continue
+
+        _node_id="$(blockdb_field "$_blk" node_id)"
+        _old_ip="$(blockdb_field "$_blk" ip)"
+        _new_ip=""
+
+        if [ "$_node_id" = "$_my_nid" ]; then
+            if [ -n "$_my_ip" ]; then
+                _new_ip="$_my_ip"
+            else
+                log WARN "no local tailscale IP -- local row not refreshed"
+                continue
+            fi
+        else
+            [ -z "$_old_ip" ] || continue
+            [ -n "$_ts_json" ] || continue
+            _new_ip="$(printf '%s' "$_ts_json" |
+                jq -r --arg h "$_alias" \
+                    '.Peer // {} | to_entries[] | .value | select(.HostName == $h) | .TailscaleIPs[0] // empty' \
+                    2>/dev/null | head -1)"
+            [ "$_new_ip" != "null" ] || _new_ip=""
         fi
-        blockdb_upsert "$NODES_DB" alias "$_alias" \
-            "$(printf '%s\n' "$_blk" | awk -v nip="$_ip" '/^ip:/ { print "ip: " nip; next } { print }')"
-        log OK "refresh $_alias: ip -> $_ip"
+
+        [ -n "$_new_ip" ] && [ "$_new_ip" != "$_old_ip" ] || continue
+        set -- "$@" "$_alias" "$_new_ip"
+        _refresh_count=$((_refresh_count + 1))
     done
-}
-# _nodes_commit_push <message> -- persist nodes.db: stage, commit, rebase onto
-# origin/main, push, then fan out to every active peer. No-op when nothing
-# changed.
-_nodes_commit_push() {
-    _ncp_msg="$1"
-    _ncp_dir="$(dirname "$NODES_DB")"
-    ( cd "$_ncp_dir" && git add nodes.db && git diff --cached --stat )
-    if ( cd "$_ncp_dir" && git diff --cached --quiet ); then
-        log INFO "nodes.db unchanged -- nothing to push"
+
+    [ "$_refresh_count" -gt 0 ] || {
+        log INFO "all known node IPs are current"
         return 0
-    fi
-    ( cd "$_ncp_dir" && git commit -m "$_ncp_msg" ) || {
-        log ERROR "commit failed -- nodes.db not persisted"; return 1
     }
-    ( cd "$_ncp_dir" && git pull --rebase origin main ) || {
-        log ERROR "pull --rebase failed -- nodes.db committed locally, push pending"; return 1
-    }
-    ( cd "$_ncp_dir" && git push origin main ) || {
-        log ERROR "push failed -- nodes.db committed locally"; return 1
-    }
-    _distribute_registry
+
+    registry_nodes_update_ips "$@" || return $?
+    log OK "refreshed IP addresses for $_refresh_count node(s)"
 }
 
 _devices_set_state() {
     _ss_alias="$1"; _ss_state="$2"; _ss_cmd="$3"
-    [ -n "$_ss_alias" ] || { printf 'usage: nina devices %s <alias>\n' "$_ss_cmd" >&2; exit 1; }
-    [ -f "$NODES_DB" ] || { log ERROR "nodes.db missing"; exit 1; }
-    _ss_blk="$(blockdb_get "$NODES_DB" alias "$_ss_alias")"
-    [ -n "$_ss_blk" ] || { log ERROR "unknown alias: '$_ss_alias'"; exit 1; }
-    blockdb_upsert "$NODES_DB" alias "$_ss_alias" \
-        "$(printf '%s\n' "$_ss_blk" | awk -v s="$_ss_state" '
-            BEGIN { found=0 }
-            /^state:/ { print "state: " s; found=1; next }
-            { print }
-            END { if (!found) print "state: " s }
-        ')"
+    [ -n "$_ss_alias" ] || { printf 'usage: nina devices %s <alias>\n' "$_ss_cmd" >&2; return 1; }
+    registry_node_update "$_ss_alias" state "$_ss_state" || return $?
     log OK "$_ss_alias: $_ss_state"
 }
 
@@ -314,22 +290,51 @@ _devices_registry_set() {
     fi
 }
 
+_devices_hostkey_accept() {
+    [ "$#" -eq 2 ] || {
+        printf 'usage: nina devices hostkey-accept <alias> <SHA256-fingerprint>\n' >&2
+        return 1
+    }
+
+    _ha_alias="$1"
+    _ha_fingerprint="$2"
+
+    registry_node_set_hostkey "$_ha_alias" "$_ha_fingerprint" || return $?
+    log OK "host key accepted for $_ha_alias ($_ha_fingerprint)"
+}
+
+
 _devices_hostkey_refresh() {
-    [ -f "$NODES_DB" ] || { printf '[INFO] no devices registered\n' >&2; return 0; }
-    blockdb_aliases "$NODES_DB" | while IFS= read -r _alias; do
-        [ -n "$_alias" ] || continue
+    [ -f "$NODES_DB" ] || {
+        printf '[INFO] no devices registered\n' >&2
+        return 0
+    }
+
+    for _alias in $(blockdb_aliases "$NODES_DB"); do
         _blk="$(blockdb_get "$NODES_DB" alias "$_alias")"
         [ -n "$_blk" ] || continue
         _ip="$(blockdb_field "$_blk" ip)"
-        _port="$(blockdb_field "$_blk" port)"; [ -n "$_port" ] || _port=8022
-        [ -n "$_ip" ] || { log WARN "hostkey refresh skipped for '$_alias' (no ip)"; continue; }
-        _hk="$(_get_host_key_fingerprint "$_ip" "$_port" 2>/dev/null || true)"
-        if [ -n "$_hk" ]; then
-            blockdb_upsert "$NODES_DB" alias "$_alias" \
-                "$(printf '%s\n' "$_blk" | awk -v nhk="$_hk" '/^hostkey:/ { print "hostkey: " nhk; next } { print }')"
-            log OK "refreshed hostkey for '$_alias' ($_ip:$_port)"
+        _port="$(blockdb_field "$_blk" port)"
+        _port="${_port:-8022}"
+        _stored="$(blockdb_field "$_blk" hostkey)"
+
+        [ -n "$_ip" ] || {
+            log WARN "hostkey discovery skipped for '$_alias' (no IP)"
+            continue
+        }
+
+        _discovered="$(_get_host_key_fingerprint "$_ip" "$_port" 2>/dev/null || true)"
+        [ -n "$_discovered" ] || {
+            log WARN "hostkey discovery failed for '$_alias' ($_ip:$_port)"
+            continue
+        }
+
+        if [ "$_stored" = "$_discovered" ]; then
+            log OK "hostkey unchanged for '$_alias' ($_discovered)"
+        elif [ -z "$_stored" ]; then
+            log WARN "untrusted hostkey candidate for '$_alias': $_discovered"
         else
-            log WARN "hostkey refresh failed for '$_alias' ($_ip:$_port)"
+            log WARN "hostkey mismatch for '$_alias': stored=$_stored discovered=$_discovered; stored trust unchanged"
         fi
     done
 }

@@ -190,12 +190,12 @@ has ncat || {
 # ---------------------------------------------------------------------------
 # Patch shell rc: export NOEMAP_DATA + aliases (PATH already covers BINDIR)
 # ---------------------------------------------------------------------------
-DETECTED_SHELL=sh; RC_FILE="$HOME/.profile"
-if has zsh; then DETECTED_SHELL=zsh; RC_FILE="$HOME/.zshrc"
-elif has bash; then DETECTED_SHELL=bash; RC_FILE="$HOME/.bashrc"; fi
+RC_FILE="$HOME/.profile"
+if has zsh; then RC_FILE="$HOME/.zshrc"
+elif has bash; then RC_FILE="$HOME/.bashrc"; fi
 case "${SHELL:-}" in
-    */zsh)  DETECTED_SHELL=zsh;  RC_FILE="$HOME/.zshrc"  ;;
-    */bash) DETECTED_SHELL=bash; RC_FILE="$HOME/.bashrc" ;;
+    */zsh)  RC_FILE="$HOME/.zshrc"  ;;
+    */bash) RC_FILE="$HOME/.bashrc" ;;
 esac
 log INFO "shell rc: $RC_FILE"
 
@@ -231,77 +231,23 @@ case ":$PATH:" in
 esac
 
 # ---------------------------------------------------------------------------
-# clipso (best-effort)
+# SSH key bootstrap through Nina's public CLI.
+# Local key management is always available; peer distribution needs nya.
 # ---------------------------------------------------------------------------
-CLIPSO_INSTALL="${HOME}/unix-toolkit-tools/clipso/install.sh"
-if [ -f "$CLIPSO_INSTALL" ]; then
-    log INFO "installing clipso..."
-    bash "$CLIPSO_INSTALL" || log WARN "clipso install failed"
+if [ -x "$BINDIR/nina" ]; then
+    if NOEMAP_DATA="$DATADIR" "$BINDIR/nina" bootstrap-keys; then
+        if has nya; then
+            log OK "SSH peer-key bootstrap completed"
+        else
+            log INFO "local SSH key checked; peer distribution skipped because nya is unavailable"
+        fi
+    else
+        log WARN "SSH key bootstrap failed -- run: nina bootstrap-keys"
+    fi
 else
-    log WARN "clipso install.sh not found  clipboard features may be limited"
+    log WARN "nina executable missing -- SSH key bootstrap skipped"
 fi
 
-# ---------------------------------------------------------------------------
-# SSH key bootstrap (nina#15)
-#   1. Generate ~/.ssh/id_ed25519 (no passphrase) if missing -- required for
-#      non-interactive nya between nodes. No passphrase by design: these keys
-#      are used by automation, an agent prompt would break the unattended flow.
-#   2. Distribute our public key to every node reachable WITHOUT a password
-#      (reuse the already-trusted SSH channel). Idempotent append to the
-#      remote authorized_keys -- never duplicates.
-#   3. For nodes not yet reachable passwordless, print the exact ssh-copy-id
-#      command to run once (first-time bootstrap of a new node).
-#   4. Verify the handshake to each node and report OK / needs-setup.
-# ---------------------------------------------------------------------------
-# _ensure_nya -- garantiza que nya este disponible antes del bootstrap de
-# claves. nya es dependencia runtime de nina (toda comunicacion remota pasa
-# por ella desde la purga de nssh/nscp). Si nya no esta en PATH, clona el
-# repo desde GitHub en $TOOLS_DIR y corre su install.sh.
-#
-# Idempotente: si nya ya esta, no hace nada. Silencioso en exito.
-# ---------------------------------------------------------------------------
-_ensure_nya() {
-    if has nya; then
-        log INFO "nya already installed"
-        return 0
-    fi
-
-    log INFO "nya not found -- installing (dependency for remote calls)"
-    _nya_tools_dir="${TOOLS_DIR:-$HOME/unix-toolkit-tools}"
-    _nya_repo="$_nya_tools_dir/nya"
-
-    if [ -d "$_nya_repo/.git" ]; then
-        log INFO "nya repo already cloned at $_nya_repo -- pulling"
-        git -C "$_nya_repo" pull --rebase origin main >/dev/null 2>&1 \
-            || log WARN "nya pull failed -- continuing with current checkout"
-    else
-        log INFO "cloning nya into $_nya_repo"
-        mkdir -p "$_nya_tools_dir"
-        git clone git@github.com:catwilo/nya.git "$_nya_repo" >/dev/null 2>&1 \
-            || { log ERROR "nya clone failed -- install it manually: git clone git@github.com:catwilo/nya.git $_nya_repo && bash $_nya_repo/install.sh"; return 1; }
-    fi
-
-    if [ -x "$_nya_repo/install.sh" ]; then
-        bash "$_nya_repo/install.sh" >/dev/null 2>&1 \
-            || { log ERROR "nya install.sh failed -- run manually: bash $_nya_repo/install.sh"; return 1; }
-    else
-        log ERROR "nya install.sh not found at $_nya_repo/install.sh"
-        return 1
-    fi
-
-    has nya || { log ERROR "nya still not in PATH after install"; return 1; }
-    log OK "nya installed"
-}
-
-# ---------------------------------------------------------------------------
-# Key bootstrap: delegate to the module (single source of truth).
-if [ -f "$LIBDIR/connection/ssh_bootstrap.sh" ]; then
-    # shellcheck source=/dev/null
-    . "$LIBDIR/connection/ssh_bootstrap.sh"
-    ssh_key_bootstrap
-else
-    log WARN "ssh_bootstrap.sh missing -- key distribution skipped"
-fi
 
 # ---------------------------------------------------------------------------
 # Post-install verification: prove an installed tool resolves its libs.
@@ -314,7 +260,7 @@ fi
 
 printf '\n'
 log OK "nina installed  tools in $BINDIR, libs in $LIBDIR"
-printf '  Repo is now deletable; tools run standalone.\n'
+printf '  Keep the repository checkout in place; installed links use it as their source.\n'
 printf '  Run: nina   Devices: nina devices\n\n'
 
 }

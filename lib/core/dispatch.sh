@@ -16,6 +16,7 @@ usage: nina <subcommand> [options]
 
 subcommands:
   self-register   register this node identity in nodes.db
+  ssh-setup       install and verify SSH key for one registered peer
   bootstrap-keys  distribute SSH keys to registered peers
   status          emit "alias ip user port kind os" per line; first is local
   devices         manage registered devices
@@ -29,7 +30,7 @@ USAGE
 nina_dispatch() {
     _sub="${1:-all}"
     case "$_sub" in
-        self-register|bootstrap-keys|status|devices|all) shift || true ;;
+        self-register|ssh-setup|bootstrap-keys|status|devices|all) shift || true ;;
         -h|--help) _print_help; exit 0 ;;
         *) _dispatch_usage >&2; exit 1 ;;
     esac
@@ -47,6 +48,7 @@ nina_dispatch() {
 
     case "$_sub" in
         self-register)  _do_self_register ;;
+        ssh-setup)      _do_ssh_setup "$@" ;;
         bootstrap-keys) _do_bootstrap_keys ;;
         status)         _do_status "$@" ;;
         devices)        _do_devices "$@" ;;

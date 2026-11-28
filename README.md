@@ -1,64 +1,69 @@
-# nina
+# Nina
 
-Tailscale-only SSH device mapper. Manages node identity in a cloud-backed
-registry, syncs a local device table (`ts-devices.db`) across peers, and
-provides alias-aware wrappers around ssh and scp.
+Nina manages node identity, the shared node inventory, SSH host-key trust and
+SSH key distribution. Remote execution and file transfer are handled by
+[nya](https://github.com/catwilo/nya).
 
-Targets: Debian 13 and Termux (non-root). Shell: POSIX sh.
+Targets: Debian and Termux. Production shell: POSIX `sh`.
 
 ## Install
 
     sh install.sh
 
-Idempotent. Symlinks `bin/*` into `$PREFIX/bin` (Termux) or `~/.local/bin`,
-and `lib/` into `~/.local/share/nina/lib`. State files stay user-owned.
+The installer creates links from the repository checkout into the user
+installation directories. Keep the repository at its current path.
 
-## Commands
+## Top-level commands
 
-All commands accept `-h`.
+| Command | Responsibility |
+|---|---|
+| `nina` | Run the full pipeline |
+| `nina self-register` | Register or update this node identity |
+| `nina ssh-setup <alias>` | Install and verify a key on one peer |
+| `nina bootstrap-keys` | Distribute keys to registered peers |
+| `nina status [--remote-only]` | Emit active nodes for machine consumption |
 
-### Top-level
+## Device inventory
 
-- `nina` — run the full pipeline: self-register + seed + bootstrap-keys + push.
-- `nina self-register` — register this node identity.
-- `nina seed` — pull peer rows from the cloud registry.
-- `nina bootstrap-keys` — distribute SSH keys to registered peers.
-- `nina push` — sync `ts-devices.db` to all peers.
-- `nina status` — list devices; marks the local node.
+`nina devices` provides list, all, add, edit, rename, remove, update-ip,
+refresh-ips, suspend, resume, node-set, node-add and registry-set operations.
 
-### Devices
+Every registry mutation is routed through `lib/identity/registry.sh`. The
+registry module owns candidate changes, synchronization, publication and
+distribution. Command modules do not write registry records directly.
 
-- `nina devices list`
-- `nina devices add <alias> <ip> <user> [port]`
-- `nina devices edit|rename|remove|update-ip|refresh-ips|rollback`
-- `nina devices push-vpn`
-- `nina devices resetall`
-- `nina devices node-set <alias> [user] [port] [os] [kind] [root]`
-- `nina devices node-add <node-id> <alias> <user> <port> <os> <kind> <root>`
-- `nina devices registry-set <node-id> <alias> [user] [port] [os] [kind] [root]`
-- `nina devices hostkey-refresh`
+## SSH host-key trust
 
-### Remote execution
+`nina devices hostkey-refresh` discovers host fingerprints and compares them
+with the stored values. It does not change registry trust.
 
-Nina does not ship remote-execution tools. Use `nya` (separate repo):
-- `nya <alias> [cmd...]`  (was `nssh`)
-- `nya <src> <alias>:<dst>` / `nya <alias>:<src> <dst>`  (was `nscp`)
-- `nya --safe run ...`  (was `nsafe`)
+To accept a fingerprint, first verify it independently through a trusted
+channel, then run:
 
-## Identity
+    nina devices hostkey-accept <alias> <SHA256-fingerprint>
 
-Registry (`~/.nina-registry/registry.db`, git-backed) is the cloud source of
-truth for node identity. Aliases are **assigned manually** — no automatic
-suggestion. `_registry_write` reclaims an alias when the local SSH hostkey
-matches an existing row; genuine collisions abort with a visible error.
+The supplied fingerprint must match a fresh scan before the registry is
+updated. A scan over the network by itself is not independent verification.
 
-## Layout
+## Module boundaries
 
-    bin/     command-line tools and _bootstrap
-    lib/core/       util, network, blockdb, lock, dispatch, prompt_field
-    lib/identity/   identity, registry, seed, self_register, prompt
-    lib/commands/   devices, clip, discovery
-    lib/connection/ devices, sync, ssh_bootstrap
-    lib/output/     output (render only)
-    config/  ssh_config used by the wrappers
-    state/   ts-devices.db (real), cache.env (real)
+- `bin/nina`: public CLI entry point and ordered module loading.
+- `bin/_bootstrap`: shared data resolution and module-loading helper.
+- `lib/core`: dispatch, lock, block database and network helpers.
+- `lib/identity`: node identity and the single registry writer.
+- `lib/connection`: local key lifecycle, host-key discovery, peer SSH and
+  fleet key bootstrap.
+- `lib/commands`: user-facing command routing.
+
+## Remote execution
+
+Nina delegates remote execution and file transfer to `nya`:
+
+    nya <alias> [command...]
+    nya <source> <alias>:<destination>
+    nya <alias>:<source> <destination>
+
+## Data
+
+The canonical inventory is `~/.nina-registry/nodes.db`. Local state and logs
+are under `$NINA_BASE/state` and `$NINA_BASE/logs`.

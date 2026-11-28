@@ -1,13 +1,7 @@
-# helpers.bash -- shared setup for nina BATS tests.
+# helpers.bash -- shared setup for Nina BATS tests.
 #
-# Aisla HOME/XDG/TMPDIR en BATS_TEST_TMPDIR. Crea un git repo real en
-# $HOME/.nina-registry (con origin bare) para poder ejercitar
-# _nodes_commit_push sin tocar el repo real del usuario.
-#
-# Stubs:
-#   nya   no se invoca nunca: los tests llaman a las funciones puras
-#         (_devices_list, _devices_all, _devices_set_state) directamente,
-#         no al dispatcher completo.
+# Isolates HOME/XDG/TMPDIR and creates a local bare Git origin for registry
+# transaction tests. SSH and network-facing functions are stubbed by tests.
 
 setup_env() {
     export HOME="$BATS_TEST_TMPDIR/home"
@@ -46,7 +40,13 @@ setup_env() {
     # shellcheck source=/dev/null
     . "$LIB_NINA/core/network.sh"
     # shellcheck source=/dev/null
+    . "$LIB_NINA/connection/hostkeys.sh"
+    # shellcheck source=/dev/null
+    . "$LIB_NINA/connection/keys.sh"
+    # shellcheck source=/dev/null
     . "$LIB_NINA/identity/identity.sh"
+    # shellcheck source=/dev/null
+    . "$LIB_NINA/connection/peer.sh"
     # shellcheck source=/dev/null
     . "$LIB_NINA/identity/registry.sh"
     # shellcheck source=/dev/null

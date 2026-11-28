@@ -1,67 +1,92 @@
 
-  nina — tailscale-only SSH device mapper
-  ─────────────────────────────────────────────────────────────────────
+NINA - NODE IDENTITY, INVENTORY AND SSH COORDINATION
+====================================================
 
-  TOP-LEVEL
+TOP-LEVEL COMMANDS
 
-    nina                   Run the full pipeline: self-register + bootstrap-keys.
-    nina self-register     Register this node identity in nodes.db.
-    nina bootstrap-keys    Distribute SSH keys to registered peers.
-    nina status [--remote-only]
-                           Emit "alias ip user port kind os", one node per line.
-                           The FIRST line is always the local node; every
-                           following line is an ACTIVE remote node.
-                           Suspended nodes are omitted from this view.
-                           --remote-only omits the local line and emits active
-                           remotes only -- the source nya consumes.
-    nina status -h         Show the status contract.
-    nina -h | --help       Show this help.
+  nina
+      Run the full pipeline.
 
-  ─────────────────────────────────────────────────────────────────────
+  nina self-register
+      Register or update this node identity in the shared registry.
 
-  CONNECT
+  nina ssh-setup <alias>
+      Install this node's public key on one registered peer and verify access.
 
-    Remote execution and file transfer moved to `nya` (separate repo):
+  nina bootstrap-keys
+      Distribute SSH keys to registered peers through nya.
 
-      nya <alias>                    # interactive shell
-      nya <alias> uname -a           # single command -> stdout
-      nya <alias>:/remote/path ./local/    # copy from remote to local
-      nya ./local/file <alias>:/remote/    # copy from local to remote
+  nina status [--remote-only]
+      Emit active nodes in the machine-readable format used by nya.
+      --remote-only omits this local node.
 
-  ─────────────────────────────────────────────────────────────────────
+  nina -h | --help
+      Show this help.
 
-  DEVICE MANAGEMENT  (nina devices)
+DEVICE MANAGEMENT
 
-    nina devices list                            Emit active nodes + local (nya consumes this).
-    nina devices all                             List every node with its state.
-    nina devices add <alias> <ip> <user> [port]  Register manually.
-    nina devices edit <alias>                    Edit device details.
-    nina devices rename <old> <new>              Rename alias.
-    nina devices remove <alias> [alias...]       Remove devices.
-    nina devices update-ip <alias> <ip>          Set device IP.
-    nina devices refresh-ips                     Refresh local IP from tun0;
-                                                 peers from tailscale CLI (jq)
-                                                 if present.
-    nina devices suspend <alias>                 Mark suspended (excluded from status).
-    nina devices resume <alias>                  Mark active again.
-    nina devices node-set <alias> [user] [port] [os] [kind] [root]
-                                                 Set THIS node identity.
-    nina devices node-add <node-id> <alias> <user> <port> <os> <kind> <root>
-                                                 Register another node.
-    nina devices registry-set <node-id> <alias> [user] [port] [os] [kind] [root]
-                                                 Edit any node.
-    nina devices hostkey-refresh                 Refresh SSH host keys.
+  nina devices list
+      List active peers and the local node.
 
-  ─────────────────────────────────────────────────────────────────────
+  nina devices all
+      List every registered node, including suspended nodes.
 
-  NOTES
+  nina devices add <alias> <ip> <user> [port]
+  nina devices edit <alias>
+  nina devices rename <old> <new>
+  nina devices remove <alias> [alias...]
+  nina devices update-ip <alias> <ip>
+  nina devices refresh-ips
+  nina devices suspend <alias>
+  nina devices resume <alias>
 
-    • Aliases are short names assigned manually (tx1, tx2, ...).
-    • Canonical registry: ~/.nina-registry/nodes.db (blockdb, git-backed).
-      Every node and its state (active|suspended) lives there.
-    • Any change to nodes.db is committed and pushed, then distributed to
-      every active node immediately via `nya @all`.
-    • When this node is suspended, `nina status` warns and offers to resume.
-    • SSH config lives at  $NINA_BASE/config/ssh_config
-    • Logs at              $NINA_BASE/logs/nina.log
-    • Tailscale-only: peers are reached via their 100.x IP.
+  nina devices node-set <alias> [user] [port] [os] [kind] [root]
+      Set this node's identity.
+
+  nina devices node-add <node-id> <alias> <user> <port> <os> <kind> <root>
+      Add a node identity.
+
+  nina devices registry-set <node-id> <alias> [user] [port] [os] [kind] [root]
+      Update a node identity.
+
+SSH HOST-KEY TRUST
+
+  nina devices hostkey-refresh
+      Discover host fingerprints and compare them with the registry.
+      This command never changes registry trust.
+
+  nina devices hostkey-accept <alias> <SHA256-fingerprint>
+      Accept a fingerprint only when it matches a fresh scan.
+      Verify the fingerprint independently through a trusted channel
+      before running this command. A network scan alone is not proof
+      of the peer's identity.
+
+REMOTE EXECUTION
+
+  Remote commands and file transfers are handled by nya:
+
+      nya <alias> [command...]
+      nya <source> <alias>:<destination>
+      nya <alias>:<source> <destination>
+
+ARCHITECTURE
+
+  bin/nina                 Public command entry point.
+  bin/_bootstrap           Shared data resolution and module loader.
+  lib/core/                Dispatch, locking, block database and networking.
+  lib/identity/            Node identity and registry transactions.
+  lib/connection/          Local keys, host-key discovery, peer SSH and fleet bootstrap.
+  lib/commands/            User-facing command routing.
+
+  registry.sh is the only module that writes registry records.
+  All registry mutations use one transaction and publication path.
+  Host-key discovery and host-key acceptance are separate operations.
+
+DATA AND LOGS
+
+  Registry: ~/.nina-registry/nodes.db
+  State:    $NINA_BASE/state
+  Logs:     $NINA_BASE/logs
+
+  Installed commands and libraries are symlinked from the repository.
+  Keep the repository checkout at its current path.

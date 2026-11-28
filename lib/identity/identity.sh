@@ -147,6 +147,30 @@ _identity_registry_warn_once() {
     _IDENTITY_REGISTRY_WARNED=1
 }
 
+# _gen_uuid_from_urandom -- emit a UUID v4 using the system random source.
+_gen_uuid_from_urandom() {
+    command -v od >/dev/null 2>&1 || return 1
+    [ -r /dev/urandom ] || return 1
+
+    _uuid_hex="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')" || return 1
+    [ "${#_uuid_hex}" -eq 32 ] || return 1
+    case "$_uuid_hex" in
+        *[!0123456789abcdef]*) return 1 ;;
+    esac
+
+    printf '%s\n' "$_uuid_hex" | awk '{
+        n = index("0123456789abcdef", substr($0, 17, 1)) - 1
+        variant = substr("89ab", int(n / 4) + 1, 1)
+        printf "%s-%s-4%s-%s%s-%s\n",
+            substr($0, 1, 8),
+            substr($0, 9, 4),
+            substr($0, 14, 3),
+            variant,
+            substr($0, 18, 3),
+            substr($0, 21, 12)
+    }'
+}
+
 # _gen_uuid -- emit a fresh UUID v4 from the most portable source available.
 _gen_uuid() {
     if [ -r /proc/sys/kernel/random/uuid ]; then
@@ -154,7 +178,7 @@ _gen_uuid() {
     elif command -v uuidgen >/dev/null 2>&1; then
         uuidgen
     else
-        printf '%s-%s-%s\n' "$(date +%s%N 2>/dev/null || date +%s)" "$$" "${RANDOM:-0}${RANDOM:-0}"
+        _gen_uuid_from_urandom
     fi
 }
 

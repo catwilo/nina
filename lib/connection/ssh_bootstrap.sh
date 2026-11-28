@@ -1,23 +1,7 @@
 #!/bin/sh
 # ssh_bootstrap.sh -- distribute SSH pubkey to every registered tailscale peer.
 #
-# Self-contained: loads its own dependencies so any caller (nina, install.sh)
-# can invoke ssh_key_bootstrap without pre-sourcing other modules.
-
-_ssh_bootstrap_load_deps() {
-    command -v blockdb_get >/dev/null 2>&1 && \
-    command -v node_alias  >/dev/null 2>&1 && return 0
-    _sbd_here="$(cd "$(dirname "$0")" && pwd)"
-    for _sbd_mod in core/util.sh core/blockdb.sh core/network.sh identity/identity.sh; do
-        for _sbd_root in "$_sbd_here/.." "$HOME/.local/share/nina/lib"; do
-            [ -f "$_sbd_root/$_sbd_mod" ] || continue
-            # shellcheck source=/dev/null
-            . "$_sbd_root/$_sbd_mod"
-            break
-        done
-    done
-}
-_ssh_bootstrap_load_deps
+# Dependencies are loaded centrally by bin/_bootstrap.
 
 # _sb_clean_pubkey -- stdin: text that may carry the render prefix nya
 # adds to captured lines ("[alias] "). stdout: the first line that is a
@@ -35,20 +19,9 @@ _sb_clean_pubkey() {
 }
 
 ssh_key_bootstrap() {
-    _key="$HOME/.ssh/id_ed25519"
-    _pub="$_key.pub"
-    mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
-    if [ ! -f "$_key" ]; then
-        if has_cmd ssh-keygen; then
-            ssh-keygen -t ed25519 -N "" -f "$_key" -C "nina@$(hostname 2>/dev/null || echo node)" >/dev/null 2>&1 \
-                && log OK "generated ssh key: $_key (no passphrase by design: nya runs unattended)" \
-                || { log WARN "ssh-keygen failed"; return 0; }
-        else
-            log WARN "ssh-keygen not found"; return 0
-        fi
-    fi
-    chmod 600 "$_key" 2>/dev/null || true
-    [ -f "$_pub" ] || { log WARN "no public key at $_pub"; return 0; }
+    nina_ensure_local_key || return $?
+    _key="$NINA_SSH_PRIVATE_KEY"
+    _pub="$NINA_SSH_PUBLIC_KEY"
 
     _db="$NODES_DB"
     [ -f "$_db" ] && [ -s "$_db" ] || { log INFO "no peers registered"; return 0; }
@@ -126,7 +99,8 @@ ssh_key_bootstrap() {
     find "$_sig_dir" -maxdepth 1 -name '*.rc' -print | sort > "$_sig_dir/rc-list"
     while IFS= read -r _rc; do
         [ -f "$_rc" ] || continue
-        IFS=$'\t' read -r _st _a _ip _port _user < "$_rc"
+        _tab="$(printf "\t")"
+        IFS="$_tab" read -r _st _a _ip _port _user < "$_rc"
         case "$_st" in
             ok)
                 log OK "key ensured on $_a"

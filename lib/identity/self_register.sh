@@ -2,15 +2,11 @@
 # self_register.sh -- register this node own identity in ts-devices.db
 # and registry.db. Tailscale-only: the canonical IP is detect_tailscale_ip.
 
-_registry_pull_latest() {
-    _rpl_dir="$HOME/.nina-registry"
-    [ -d "$_rpl_dir/.git" ] || return 0
-    ( cd "$_rpl_dir" && git pull --rebase origin main >/dev/null 2>&1 ) || true
-}
+# Registry synchronization is owned by registry.sh.
 
 _self_register() {
     [ -z "${_SELF_REGISTER_DONE:-}" ] || return 0
-    _registry_pull_latest
+    _registry_sync_local || log WARN "registry sync failed; stale registry state will not be published"
 
     _self_alias=""
     _self_user=""
