@@ -44,3 +44,11 @@ _seed_self() {
     printf 'tx2|u|8022|android|phone|no\n' > "$NODE_CONFIG"
     [ "$(node_alias)" = "tx2" ]
 }
+@test "node_alias_set: writes the local node-config cache" {
+    unset BASE
+    export NODE_CONFIG="$HOME/.local/share/nina/state/node-config"
+    rm -f "$NODE_CONFIG"
+    node_alias_set tx2 u 8022 android phone no >/dev/null 2>&1
+    [ -f "$NODE_CONFIG" ]
+    [ "$(cat "$NODE_CONFIG")" = "tx2|u|8022|android|phone|no" ]
+}

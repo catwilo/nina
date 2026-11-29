@@ -465,7 +465,11 @@ node_alias_set() {
         printf '[ERROR] node_alias_set: alias, user, port, os, kind and root are required\n' >&2
         return 1
     fi
-    _registry_write "$(node_id)" "$_nas_alias" "$_nas_user" "$_nas_port" "$_nas_os" "$_nas_kind" "$_nas_root" "$_nas_ip"
+    _registry_write "$(node_id)" "$_nas_alias" "$_nas_user" "$_nas_port" "$_nas_os" "$_nas_kind" "$_nas_root" "$_nas_ip" || return 1
+    # Local offline cache: identity.sh owns the writer (_node_config_save).
+    # Best-effort -- a cache failure must not mask a successful registry write.
+    _node_config_save "$_nas_alias" "$_nas_user" "$_nas_port" "$_nas_os" "$_nas_kind" "$_nas_root" || true
+    return 0
 }
 
 registry_row_by_alias() {
