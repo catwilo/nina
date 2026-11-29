@@ -55,12 +55,9 @@ _identity_load_deps() {
 _identity_load_deps
 
 # _identity_statedir_candidates -- all plausible state dirs, most specific first.
-# nina/state is the canonical state location. Legacy $NOEMAP_DATA and $BASE
-# stay as overrides so tests and non-standard deployments can point elsewhere.
+# nina/state is the canonical state location. $BASE stays as an override so
+# tests and non-standard deployments can point elsewhere.
 _identity_statedir_candidates() {
-    if [ -n "${NOEMAP_DATA:-}" ] && [ -d "$NOEMAP_DATA" ]; then
-        printf '%s\n' "$NOEMAP_DATA/state"
-    fi
     if [ -n "${BASE:-}" ] && [ -d "$BASE/state" ]; then
         printf '%s\n' "$BASE/state"
     fi

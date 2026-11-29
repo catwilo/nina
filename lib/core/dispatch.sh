@@ -18,6 +18,8 @@ subcommands:
   self-register   register this node identity in nodes.db
   ssh-setup       install and verify SSH key for one registered peer
   bootstrap-keys  distribute SSH keys to registered peers
+  github-key      check or authorize this node's key on GitHub
+                  (--check default, --add to authorize)
   status          emit "alias ip user port kind os" per line; first is local
   devices         manage registered devices
   all             run the full pipeline (default)
@@ -30,7 +32,7 @@ USAGE
 nina_dispatch() {
     _sub="${1:-all}"
     case "$_sub" in
-        self-register|ssh-setup|bootstrap-keys|status|devices|all)
+        self-register|ssh-setup|bootstrap-keys|status|devices|github-key|all)
             if [ "$#" -gt 0 ]; then
                 shift
             fi
@@ -46,6 +48,9 @@ nina_dispatch() {
     # registry/distribution step. Mutating subcommands keep the lock.
     case "$_sub" in
         status) ;;
+        github-key)
+            case " $* " in *" --add "*) _dispatch_lock_wrap ;; esac
+            ;;
         *) _dispatch_lock_wrap ;;
     esac
     log INFO "nina $_sub starting (base=$BASE)"
@@ -54,6 +59,7 @@ nina_dispatch() {
         self-register)  _do_self_register ;;
         ssh-setup)      _do_ssh_setup "$@" ;;
         bootstrap-keys) _do_bootstrap_keys ;;
+        github-key)     _do_github_key "$@" ;;
         status)         _do_status "$@" ;;
         devices)        _do_devices "$@" ;;
         all)            _do_all ;;

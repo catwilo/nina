@@ -24,10 +24,8 @@ fi
 _bindir="$(cd "$(dirname "$_self")" && pwd -P)"
 
 # Explicit installer path wins; NINA_BASE is the user override.
-_repo_base="${NOEMAP_BASE:-$(dirname "$_bindir")}"
-if [ -n "${NOEMAP_DATA:-}" ] && [ -d "$NOEMAP_DATA/lib" ]; then
-    DATA="$NOEMAP_DATA"
-elif [ -n "${NINA_BASE:-}" ] && [ -d "$NINA_BASE/lib" ]; then
+_repo_base="$(dirname "$_bindir")"
+if [ -n "${NINA_BASE:-}" ] && [ -d "$NINA_BASE/lib" ]; then
     DATA="$NINA_BASE"
 elif [ -d "$HOME/.local/share/nina/lib" ]; then
     DATA="$HOME/.local/share/nina"

@@ -16,6 +16,14 @@ TOP-LEVEL COMMANDS
   nina bootstrap-keys
       Distribute SSH keys to registered peers through nya.
 
+  nina github-key [--check|--add]
+      Reconcile this node's public key with GitHub.
+      --check (default): report whether the key is authorized (exit 1 if not).
+      --add: authorize the key via gh ssh-key add; idempotent.
+      Fixes nodes whose ~/.tasks remote is git@github.com: but whose key
+      is not registered, which makes every pull/push fail with
+      "Permission denied (publickey)".
+
   nina status [--remote-only]
       Emit active nodes in the machine-readable format used by nya.
       --remote-only omits this local node.

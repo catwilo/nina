@@ -188,7 +188,7 @@ has ncat || {
 }
 
 # ---------------------------------------------------------------------------
-# Patch shell rc: export NOEMAP_DATA + aliases (PATH already covers BINDIR)
+# Patch shell rc: export NINA_BASE + aliases (PATH already covers BINDIR)
 # ---------------------------------------------------------------------------
 RC_FILE="$HOME/.profile"
 if has zsh; then RC_FILE="$HOME/.zshrc"
@@ -207,7 +207,7 @@ else
     cat >> "$RC_FILE" << RC_BLOCK
 
 $MARKER
-export NOEMAP_DATA="$DATADIR"
+export NINA_BASE="$DATADIR"
 alias nm='nina'
 alias nd='nina devices'
 # <<< nina
@@ -235,7 +235,7 @@ esac
 # Local key management is always available; peer distribution needs nya.
 # ---------------------------------------------------------------------------
 if [ -x "$BINDIR/nina" ]; then
-    if NOEMAP_DATA="$DATADIR" "$BINDIR/nina" bootstrap-keys; then
+    if NINA_BASE="$DATADIR" "$BINDIR/nina" bootstrap-keys; then
         if has nya; then
             log OK "SSH peer-key bootstrap completed"
         else
@@ -252,7 +252,7 @@ fi
 # ---------------------------------------------------------------------------
 # Post-install verification: prove an installed tool resolves its libs.
 # ---------------------------------------------------------------------------
-if NOEMAP_DATA="$DATADIR" "$BINDIR/nina" status -h >/dev/null 2>&1; then
+if NINA_BASE="$DATADIR" "$BINDIR/nina" status -h >/dev/null 2>&1; then
     log OK "post-install check passed (nina runs standalone)"
 else
     fail "post-install check FAILED  nina could not run from $BINDIR (libs at $LIBDIR?)"
