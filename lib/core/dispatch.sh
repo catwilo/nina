@@ -30,7 +30,11 @@ USAGE
 nina_dispatch() {
     _sub="${1:-all}"
     case "$_sub" in
-        self-register|ssh-setup|bootstrap-keys|status|devices|all) shift || true ;;
+        self-register|ssh-setup|bootstrap-keys|status|devices|all)
+            if [ "$#" -gt 0 ]; then
+                shift
+            fi
+            ;;
         -h|--help) _print_help; exit 0 ;;
         *) _dispatch_usage >&2; exit 1 ;;
     esac

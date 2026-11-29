@@ -22,6 +22,37 @@ setup() {
     [[ "$output" == *"hostkey-refresh"* ]]
     [[ "$output" == *"hostkey-accept"* ]]
 }
+@test "public devices command defaults to list when no subcommand is given" {
+    _nid="$(node_id)"
+    {
+        printf 'node_id: %s\n' "$_nid"
+        printf '%s\n' \
+            'alias: db2' \
+            'user: u' \
+            'port: 22' \
+            'os: debian' \
+            'kind: laptop' \
+            'root: no' \
+            'hostkey:' \
+            'ip: 127.0.0.1' \
+            'state: active'
+    } >> "$NODES_DB"
+
+    run env NOEMAP_DATA="$BASE" NODES_DB="$NODES_DB" "$NINA" devices
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"db2 127.0.0.1 u 22 computador debian"* ]]
+    [[ "$output" != *"can't shift"* ]]
+}
+
+@test "top-level dispatcher defaults to all when no arguments are given" {
+    . "$LIB_NINA/core/dispatch.sh"
+    _dispatch_lock_wrap() { return 0; }
+    _do_all() { printf '%s\n' 'all-dispatched'; }
+
+    run nina_dispatch
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"all-dispatched"* ]]
+}
 
 @test "public executable dispatches status help without registry access" {
     run env NOEMAP_DATA="$BASE" NODES_DB="$NODES_DB" "$NINA" status -h

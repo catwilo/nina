@@ -4,7 +4,11 @@
 _do_devices() {
     _dev_sub="${1:-list}"
     case "$_dev_sub" in
-        list|all|add|edit|rename|remove|update-ip|refresh-ips|suspend|resume|node-set|node-add|registry-set|hostkey-refresh|hostkey-accept) shift || true ;;
+        list|all|add|edit|rename|remove|update-ip|refresh-ips|suspend|resume|node-set|node-add|registry-set|hostkey-refresh|hostkey-accept)
+            if [ "$#" -gt 0 ]; then
+                shift
+            fi
+            ;;
         -h|--help) _devices_usage >&2; exit 0 ;;
         *) printf '[ERROR] unknown devices subcommand: %s\n' "$_dev_sub" >&2; _devices_usage >&2; exit 1 ;;
     esac
