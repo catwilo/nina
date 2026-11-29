@@ -21,6 +21,7 @@ installation directories. Keep the repository at its current path.
 | `nina self-register` | Register or update this node identity |
 | `nina ssh-setup <alias>` | Install and verify a key on one peer |
 | `nina bootstrap-keys` | Distribute keys to registered peers |
+| `nina github-key [--check\|--add]` | Check or authorize this node key on GitHub |
 | `nina status [--remote-only]` | Emit active nodes for machine consumption |
 
 ## Device inventory

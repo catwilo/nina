@@ -20,22 +20,26 @@ targets.
     bin/nina                 entry point (dispatch + ssh-setup)
     bin/_bootstrap           shared self/data resolution + _source_mods
 
-    lib/core/util.sh         log, has_cmd, session, dirs
-    lib/core/network.sh      reachable_ssh, hostkey, known_hosts
-    lib/core/blockdb.sh      blockdb file format
+    lib/core/util.sh         log, has_cmd, session, dirs, UUID fallback
+    lib/core/network.sh      reachable_ssh, tailscale IP, known_hosts
+    lib/core/blockdb.sh      blockdb file format (primitive; no policy)
     lib/core/lock.sh         session lock
     lib/core/dispatch.sh     top-level subcommand router
     lib/core/prompt_field.sh interactive field prompt
 
-    lib/identity/identity.sh        node_id, machine_seed, tailscale detection
-    lib/identity/registry.sh        _registry_write, node_alias_set, lookups
-    lib/identity/self_register.sh   _self_register + _registry_pull_latest
+    lib/identity/identity.sh        node_id, machine_seed, OS/kind, cache
+    lib/identity/registry.sh        sole writer of nodes.db + registry API
+    lib/identity/self_register.sh   _self_register (delegates to registry)
     lib/identity/prompt.sh          _prompt_self_identity
 
     lib/commands/devices.sh         nina devices, nina status
     lib/commands/discovery.sh       nina {all, self-register, bootstrap-keys}
 
-    lib/connection/ssh_bootstrap.sh ssh_key_bootstrap
+    lib/connection/keys.sh          local SSH key lifecycle
+    lib/connection/hostkeys.sh      fingerprint discovery + explicit trust
+    lib/connection/peer.sh          single-peer ssh-setup
+    lib/connection/ssh_bootstrap.sh fleet key coordinator
+    lib/connection/github_key.sh    node key vs GitHub (check/add)
 
 ## Identity rules
 
