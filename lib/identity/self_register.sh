@@ -6,7 +6,7 @@
 
 _self_register() {
     [ -z "${_SELF_REGISTER_DONE:-}" ] || return 0
-    _registry_sync_local || log WARN "registry sync failed; stale registry state will not be published"
+    _registry_sync_local "$(dirname "$NODES_DB")" || log WARN "registry sync failed; stale registry state will not be published"
 
     _self_alias=""
     _self_user=""
