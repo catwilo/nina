@@ -32,14 +32,18 @@ _do_ssh_setup() {
 
     if has_cmd ssh-copy-id; then
         log INFO "installing key via ssh-copy-id"
-        ssh-copy-id -p "$_ps_port" -i "$_ps_pub" "$_ps_user@$_ps_ip" || {
+        ssh-copy-id -F /dev/null \
+            -o "IdentityFile=$NINA_SSH_PRIVATE_KEY" \
+            -o IdentitiesOnly=yes \
+            -p "$_ps_port" -i "$_ps_pub" "$_ps_user@$_ps_ip" || {
             log ERROR "ssh-copy-id failed"
             return 1
         }
     else
         log WARN "ssh-copy-id unavailable -- using SSH stdin fallback"
         printf '%s\n' "$_ps_pubcontent" |
-            ssh -p "$_ps_port" "$_ps_user@$_ps_ip" \
+            ssh -F /dev/null -i "$NINA_SSH_PRIVATE_KEY" \
+                -o IdentitiesOnly=yes -p "$_ps_port" "$_ps_user@$_ps_ip" \
                 'IFS= read -r pubkey || exit 1
                  mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" &&
                  touch "$HOME/.ssh/authorized_keys" &&
@@ -52,7 +56,8 @@ _do_ssh_setup() {
     fi
 
     log INFO "verifying key-based connection"
-    ssh -p "$_ps_port" -o BatchMode=yes -o ConnectTimeout=5 \
+    ssh -F /dev/null -i "$NINA_SSH_PRIVATE_KEY" \
+        -o IdentitiesOnly=yes -p "$_ps_port" -o BatchMode=yes -o ConnectTimeout=5 \
         "$_ps_user@$_ps_ip" true 2>/dev/null || {
         log ERROR "key installed but verification failed for $_ps_alias"
         return 1
@@ -66,7 +71,8 @@ _do_ssh_setup() {
         case "$_ps_confirm" in
             [yY]|[yY][eE][sS])
                 printf '%s\n' "$_ps_pubcontent" |
-                    ssh -p "$_ps_port" -o BatchMode=yes -o ConnectTimeout=5 \
+                    ssh -F /dev/null -i "$NINA_SSH_PRIVATE_KEY" \
+                        -o IdentitiesOnly=yes -p "$_ps_port" -o BatchMode=yes -o ConnectTimeout=5 \
                         "$_ps_user@$_ps_ip" \
                         'IFS= read -r pubkey || exit 1
                          printf "%s\n" "$pubkey" > "$HOME/.ssh/authorized_keys" &&

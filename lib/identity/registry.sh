@@ -123,7 +123,7 @@ _registry_apply_identity() {
     if [ -n "$_rw_owner" ] && [ "$_rw_owner" != "$_rw_nid" ]; then
         _rw_local_hk=""
         if command -v _get_host_key_fingerprint >/dev/null 2>&1; then
-            _rw_local_hk="$(_get_host_key_fingerprint 127.0.0.1 "$_rw_port" 2>/dev/null || true)"
+            _rw_local_hk="$(_get_host_key_fingerprint 127.0.0.1 "$_rw_port" "$_rw_owner_hk" 2>/dev/null || true)"
         fi
         _rw_can_claim=0
         if [ -z "$_rw_owner_hk" ]; then
@@ -367,7 +367,7 @@ _registry_apply_hostkey() {
         return 1
     }
 
-    _rha_discovered="$(_get_host_key_fingerprint "$_rha_ip" "$_rha_port" 2>/dev/null || true)"
+    _rha_discovered="$(_get_host_key_fingerprint "$_rha_ip" "$_rha_port" "$_rha_fingerprint" 2>/dev/null || true)"
     [ -n "$_rha_discovered" ] || {
         printf '[ERROR] cannot discover SSH host key for %s (%s:%s)\n' \
             "$_rha_alias" "$_rha_ip" "$_rha_port" >&2

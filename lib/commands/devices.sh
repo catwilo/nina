@@ -269,7 +269,7 @@ _devices_hostkey_refresh() {
             continue
         }
 
-        _discovered="$(_get_host_key_fingerprint "$_ip" "$_port" 2>/dev/null || true)"
+        _discovered="$(_get_host_key_fingerprint "$_ip" "$_port" "$_stored" 2>/dev/null || true)"
         [ -n "$_discovered" ] || {
             log WARN "hostkey discovery failed for '$_alias' ($_ip:$_port)"
             continue

@@ -38,7 +38,8 @@ module checks per-peer results and reports nodes that still need an update.
 ## SSH host-key trust
 
 `nina devices hostkey-refresh` discovers host fingerprints and compares them
-with the stored values. It does not change registry trust.
+with the stored values. A stored fingerprint can match an Ed25519, ECDSA
+or RSA key. New discoveries prefer Ed25519. Discovery leaves trust intact.
 
 To accept a fingerprint, first verify it independently through a trusted
 channel, then run:

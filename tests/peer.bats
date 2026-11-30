@@ -37,6 +37,26 @@ setup() {
     [[ "$output" == *"key auth verified"* ]]
 }
 
+@test "ssh-setup limits SSH to the Nina key and skips broken system config" {
+    _seed_node db1 10.0.0.3 active
+
+    ssh-copy-id() {
+        [[ " $* " == *" -F /dev/null "* ]]
+        [[ " $* " == *" -o IdentitiesOnly=yes "* ]]
+        [[ " $* " == *" -o IdentityFile=$HOME/.ssh/id_ed25519 "* ]]
+        return 0
+    }
+    ssh() {
+        [[ " $* " == *" -F /dev/null "* ]]
+        [[ " $* " == *" -i $HOME/.ssh/id_ed25519 "* ]]
+        [[ " $* " == *" IdentitiesOnly=yes "* ]]
+    }
+
+    run _do_ssh_setup db1 </dev/null
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"key auth verified"* ]]
+}
+
 @test "ssh-setup rejects a node without IP or user" {
     printf '\nalias: db1\nuser: u\nport: 8022\nip: \nstate: active\n' >> "$NODES_DB"
 
