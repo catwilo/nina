@@ -67,9 +67,5 @@ _self_register() {
         node_alias_set "$_self_alias" "$_self_user" "$_self_port" "$_self_os" "$_self_kind" "$_self_root" "$_self_tailscale_ip" || \
             log WARN "node_alias_set failed -- nodes.db not updated"
     fi
-    if command -v _node_config_save >/dev/null 2>&1; then
-        _node_config_save "$_self_alias" "$_self_user" "$_self_port" "$_self_os" "$_self_kind" "$_self_root" || \
-            log WARN "_node_config_save failed"
-    fi
     _SELF_REGISTER_DONE=1
 }
