@@ -4,7 +4,8 @@ Nina manages node identity, the shared node inventory, SSH host-key trust and
 SSH key distribution. Remote execution and file transfer are handled by
 [nya](https://github.com/catwilo/nya).
 
-Targets: Debian and Termux. Production shell: POSIX `sh`.
+Production shell: POSIX sh. Core operations use Git and OpenSSH.
+Tailscale tools are optional for address refresh.
 
 ## Install
 
@@ -22,6 +23,7 @@ installation directories. Keep the repository at its current path.
 | `nina ssh-setup <alias>` | Install and verify a key on one peer |
 | `nina bootstrap-keys` | Distribute keys to registered peers |
 | `nina github-key [--check\|--add]` | Check or authorize this node key on GitHub |
+| `nina distribute` | Retry synchronization on active peers |
 | `nina status [--remote-only]` | Emit active nodes for machine consumption |
 
 ## Device inventory
@@ -30,8 +32,8 @@ installation directories. Keep the repository at its current path.
 refresh-ips, suspend, resume, node-set, node-add and registry-set operations.
 
 Every registry mutation is routed through `lib/identity/registry.sh`. The
-registry module owns candidate changes, synchronization, publication and
-distribution. Command modules do not write registry records directly.
+registry module owns candidate changes and publication. The distribution
+module checks per-peer results and reports nodes that still need an update.
 
 ## SSH host-key trust
 

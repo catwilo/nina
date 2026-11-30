@@ -11,123 +11,92 @@
 
 # Synchronize only a clean registry checkout on main.
 _registry_sync_local() {
-    _rsl_dir="$(dirname "$NODES_DB")"
-    [ -d "$_rsl_dir/.git" ] || return 0
-
-    _rsl_branch="$(git -C "$_rsl_dir" branch --show-current)" || return 1
-    [ "$_rsl_branch" = main ] || {
-        printf '[ERROR] registry checkout must be on main (current: %s)\n' \
-            "${_rsl_branch:-detached}" >&2
+    _rsl_dir="$1"
+    [ "$(git -C "$_rsl_dir" branch --show-current)" = main ] || {
+        printf '[ERROR] registry must be on main: %s\n' "$_rsl_dir" >&2
         return 1
     }
-
-    _rsl_dirty="$(git -C "$_rsl_dir" status --porcelain --untracked-files=all)" || {
-        printf '[ERROR] cannot inspect registry worktree: %s\n' "$_rsl_dir" >&2
+    _rsl_dirty="$(git -C "$_rsl_dir" status --porcelain --untracked-files=all)" || return 1
+    if [ -n "$_rsl_dirty" ]; then
+        printf '[ERROR] registry worktree is dirty: %s\n%s\n' "$_rsl_dir" "$_rsl_dirty" >&2
         return 1
-    }
-    [ -z "$_rsl_dirty" ] || {
-        printf '[ERROR] registry worktree is dirty; refusing to overwrite local changes in %s\n' \
-            "$_rsl_dir" >&2
-        printf '%s\n' "$_rsl_dirty" >&2
-        return 1
-    }
-
-    git -C "$_rsl_dir" pull --rebase origin main || {
-        printf '[ERROR] registry sync from origin/main failed\n' >&2
+    fi
+    git -C "$_rsl_dir" pull --ff-only origin main || return 1
+    [ "$(git -C "$_rsl_dir" rev-parse HEAD)" = "$(git -C "$_rsl_dir" rev-parse origin/main)" ] || {
+        printf '[ERROR] registry main contains unpublished local commits: %s\n' "$_rsl_dir" >&2
         return 1
     }
 }
 
-# _registry_transaction MESSAGE OPERATION [ARGS...] -- one registry write path.
-# The operation edits a candidate database; this function owns publication.
-_registry_transaction() {
-    _rt_message="$1"
-    _rt_operation="$2"
-    shift 2
+# Build from a private index. Rejected pushes leave the working copy intact.
+_registry_commit_candidate() (
+    cd "$1" || exit 1
+    GIT_INDEX_FILE="$2/index"
+    export GIT_INDEX_FILE
+    _rcc_blob="$(git hash-object -w "$2/nodes.db")" || exit 1
+    git read-tree "$3" &&
+        git update-index --add --cacheinfo "100644,$_rcc_blob,nodes.db" || exit 1
+    _rcc_tree="$(git write-tree)" || exit 1
+    git commit-tree "$_rcc_tree" -p "$3" -m "$4"
+)
 
-    _rt_db="$NODES_DB"
-    _rt_dir="$(dirname "$_rt_db")"
-    [ -d "$_rt_dir/.git" ] || {
-        printf '[ERROR] registry repository missing: %s\n' "$_rt_dir" >&2
-        return 1
-    }
-
-    _registry_sync_local || return $?
-
-    _rt_branch="chore/registry-$(node_id)-$$"
-    git -C "$_rt_dir" checkout -b "$_rt_branch" || {
-        printf '[ERROR] registry transaction could not create branch %s\n' "$_rt_branch" >&2
-        return 1
-    }
-
-    _rt_candidate="$(mktemp "$_rt_dir/.nodes.db.XXXXXX")" || {
-        git -C "$_rt_dir" checkout -q main &&
-            git -C "$_rt_dir" branch -D "$_rt_branch" >/dev/null 2>&1 || true
-        printf '[ERROR] cannot create registry candidate\n' >&2
-        return 1
-    }
-
-    if [ -f "$_rt_db" ]; then
-        cp -p "$_rt_db" "$_rt_candidate" || {
-            rm -f "$_rt_candidate"
-            git -C "$_rt_dir" checkout -q main &&
-                git -C "$_rt_dir" branch -D "$_rt_branch" >/dev/null 2>&1 || true
-            printf '[ERROR] cannot copy registry candidate\n' >&2
-            return 1
-        }
-    fi
-
-    if (
-        NODES_DB="$_rt_candidate"
-        export NODES_DB
-        "$_rt_operation" "$@"
-    ); then
+_registry_publish() {
+    _rp_dir="$1" _rp_base="$2" _rp_commit="$3"
+    if git -C "$_rp_dir" push origin "$_rp_commit:refs/heads/main"; then
         :
     else
-        _rt_rc=$?
-        rm -f "$_rt_candidate"
-        git -C "$_rt_dir" checkout -q main &&
-            git -C "$_rt_dir" branch -D "$_rt_branch" >/dev/null 2>&1 || true
-        return "$_rt_rc"
+        git -C "$_rp_dir" fetch origin main || return 1
+        if ! git -C "$_rp_dir" merge-base --is-ancestor "$_rp_commit" FETCH_HEAD; then
+            # A new base requires reapplying the operation, not merging the DB file.
+            [ "$(git -C "$_rp_dir" rev-parse FETCH_HEAD)" = "$_rp_base" ] && return 1
+            return 75
+        fi
     fi
-
-    if cmp -s "$_rt_candidate" "$_rt_db"; then
-        rm -f "$_rt_candidate"
-        git -C "$_rt_dir" checkout -q main &&
-            git -C "$_rt_dir" branch -D "$_rt_branch" || {
-            printf '[ERROR] registry no-op cleanup failed; inspect repository %s\n' "$_rt_dir" >&2
-            return 1
-        }
-        _distribute_registry
-        return 0
-    fi
-
-    mv -f "$_rt_candidate" "$_rt_db" || {
-        rm -f "$_rt_candidate"
-        git -C "$_rt_dir" checkout -q main &&
-            git -C "$_rt_dir" branch -D "$_rt_branch" >/dev/null 2>&1 || true
-        printf '[ERROR] cannot install registry candidate at %s\n' "$_rt_db" >&2
+    git -C "$_rp_dir" merge --ff-only "$_rp_commit" || {
+        printf '[ERROR] registry published; local update failed in %s\n' "$_rp_dir" >&2
         return 1
     }
-
-    (
-        cd "$_rt_dir" &&
-        git add nodes.db &&
-        git commit -m "$_rt_message" &&
-        git push -u origin "$_rt_branch" &&
-        git checkout -q main &&
-        git merge --ff-only "$_rt_branch" &&
-        git push origin main &&
-        git branch -d "$_rt_branch" &&
-        git push origin --delete "$_rt_branch"
-    ) || {
-        printf '[ERROR] registry publication incomplete; inspect local main and transaction branch %s in %s\n' \
-            "$_rt_branch" "$_rt_dir" >&2
-        return 1
-    }
-
-    _distribute_registry
 }
+
+_registry_transaction() (
+    _rt_message="$1" _rt_operation="$2"
+    shift 2
+    _rt_dir="$(dirname "$NODES_DB")"
+    _rt_db="$NODES_DB"
+    [ -e "$_rt_dir/.git" ] && [ "$(basename "$_rt_db")" = nodes.db ] || {
+        printf '[ERROR] registry repository missing or invalid: %s\n' "$_rt_dir" >&2
+        exit 1
+    }
+    _rt_tmp="$(mktemp -d "${TMPDIR:-/tmp}/nina-registry.XXXXXX")" || exit 1
+    trap 'rm -rf "$_rt_tmp"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    for _rt_attempt in 1 2 3; do
+        _registry_sync_local "$_rt_dir" || exit 1
+        _rt_base="$(git -C "$_rt_dir" rev-parse HEAD)" || exit 1
+        _rt_candidate="$_rt_tmp/nodes.db"
+        if [ -f "$_rt_db" ]; then
+            cp "$_rt_db" "$_rt_candidate" || exit 1
+        else
+            : > "$_rt_candidate" || exit 1
+        fi
+        (NODES_DB="$_rt_candidate"; export NODES_DB; "$_rt_operation" "$@") || exit $?
+        cmp -s "$_rt_candidate" "$_rt_db" && exit 0
+
+        _rt_commit="$(_registry_commit_candidate "$_rt_dir" "$_rt_tmp" "$_rt_base" "$_rt_message")" || exit 1
+        if _registry_publish "$_rt_dir" "$_rt_base" "$_rt_commit"; then
+            log OK "registry published"
+            _distribute_registry || log WARN "registry published with pending peers; retry with nina distribute"
+            exit 0
+        else
+            [ "$?" -eq 75 ] || exit 1
+        fi
+        log WARN "registry updated by another writer (attempt $_rt_attempt)"
+    done
+    log ERROR "registry publication could not converge after concurrent updates"
+    exit 1
+)
 
 # _registry_apply_identity -- mutate the candidate database for one identity.
 _registry_apply_identity() {
@@ -182,7 +151,7 @@ _registry_apply_identity() {
                     ;;
             esac
         fi
-        blockdb_remove "$NODES_DB" alias "$_rw_alias"
+        blockdb_remove "$NODES_DB" alias "$_rw_alias" || return 1
     fi
 
     _rw_prev_row="$(blockdb_get "$NODES_DB" node_id "$_rw_nid")"
@@ -192,7 +161,8 @@ _registry_apply_identity() {
     [ -n "$_rw_prev_row" ] && _rw_prev_hk="$(blockdb_field "$_rw_prev_row" hostkey)"
 
     _rw_hk="$_rw_prev_hk"
-    if [ "$_rw_nid" = "$(node_id)" ] && command -v _get_host_key_fingerprint >/dev/null 2>&1; then
+    if [ -z "$_rw_hk" ] && [ "$_rw_nid" = "$(node_id)" ] &&
+       command -v _get_host_key_fingerprint >/dev/null 2>&1; then
         _rw_scanned_hk="$(_get_host_key_fingerprint 127.0.0.1 "$_rw_port" 2>/dev/null)"
         _rw_hk="${_rw_scanned_hk:-$_rw_prev_hk}"
     fi
@@ -241,7 +211,7 @@ _registry_apply_add() {
     }
 
     blockdb_upsert "$NODES_DB" alias "$_rna_alias" \
-        "$(printf 'alias: %s\nip: %s\nuser: %s\nport: %s\nos: android\nkind: phone\nroot: no\nhostkey: \nnode_id: \nstate: active\n' \
+        "$(printf 'alias: %s\nip: %s\nuser: %s\nport: %s\nos: \nkind: \nroot: no\nhostkey: \nnode_id: \nstate: active\n' \
             "$_rna_alias" "$_rna_ip" "$_rna_user" "$_rna_port")"
 }
 
@@ -347,7 +317,7 @@ _registry_apply_remove() {
             printf '[WARN] unknown alias: %s -- skipping\n' "$_rnr_alias" >&2
             continue
         fi
-        blockdb_remove "$NODES_DB" alias "$_rnr_alias"
+        blockdb_remove "$NODES_DB" alias "$_rnr_alias" || return 1
     done
 }
 
@@ -478,31 +448,4 @@ registry_row_by_alias() {
     _identity_registry_warn_once
     [ -f "$NODES_DB" ] || return 0
     blockdb_get "$NODES_DB" alias "$_rrba_alias"
-}
-
-
-_distribute_registry() {
-    [ -f "$NODES_DB" ] || return 0
-    has_cmd nya || { log WARN "nya not found -- nodes.db not distributed"; return 0; }
-    has_cmd python3 || { log WARN "python3 not found -- cannot summarize distribution"; return 0; }
-    _dr_json="$(nya -m json @all "cd ~/.nina-registry && git pull --rebase origin main")" || true
-    _dr_out="$(printf '%s' "$_dr_json" | python3 -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-if not d.get("workers"):
-    print("EMPTY")
-    sys.exit(0)
-bad = [w["alias"] for w in d["workers"] if w.get("exit", 0) != 0]
-print(" ".join(bad))
-')"
-    if [ "$_dr_out" = "EMPTY" ]; then
-        log INFO "no active peers -- nodes.db distribution deferred"
-    elif [ -n "$_dr_out" ]; then
-        log WARN "nodes.db NOT converged on: $_dr_out -- rerun when reachable"
-    else
-        log OK "nodes.db distributed to every active peer"
-    fi
 }

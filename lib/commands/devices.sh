@@ -9,7 +9,7 @@ _do_devices() {
                 shift
             fi
             ;;
-        -h|--help) _devices_usage >&2; exit 0 ;;
+        -h|--help) _devices_usage; return 0 ;;
         *) printf '[ERROR] unknown devices subcommand: %s\n' "$_dev_sub" >&2; _devices_usage >&2; exit 1 ;;
     esac
     case "$_dev_sub" in
@@ -33,89 +33,28 @@ _do_devices() {
 
 _devices_usage() {
     cat <<'USAGE'
-usage: nina devices <subcommand> [options]
+Gestiona el inventario de nina. Confirma las huellas SSH por un canal independiente.
+Sin subcomando, muestra este nodo y los pares activos.
 
-subcommands:
-  list              emit active remote nodes + local (nya consumes this)
-  all               list every node with its state
-  add <alias> <ip> <user> [port]  register manually
-  edit <alias>      interactive edit
-  rename <old> <new>  rename alias
-  remove <alias> [alias...]  remove devices
-  update-ip <alias> <ip>  set device IP
-  refresh-ips       refresh local IP from tun0; peers from tailscale CLI
-  suspend <alias>   mark suspended (excluded from nina status)
-  resume <alias>    mark active again
-  node-set <alias> [user] [port] [os] [kind] [root]  set THIS node identity
-  node-add <node-id> <alias> <user> <port> <os> <kind> <root>  register another node
-  registry-set <node-id> <alias> [user] [port] [os] [kind] [root]  edit any node
-  hostkey-refresh   discover and compare SSH host keys; never changes trust
-  hostkey-accept <alias> <SHA256-fingerprint>
-                    accept only after independent verification; must match a fresh scan
+  nina devices hostkey-accept <alias> <huella-SHA256>   Acepta una huella confirmada
+  nina devices hostkey-refresh                          Compara huellas SSH
+  nina devices registry-set <id> <alias> [user] [port] [os] [kind] [root]
+                                                        Actualiza una identidad
+  nina devices node-add <id> <alias> <user> <port> <os> <kind> <root>
+                                                        Registra una identidad
+  nina devices node-set <alias> [user] [port] [os] [kind] [root]
+                                                        Define la identidad local
+  nina devices remove <alias> [alias...]                 Elimina registros
+  nina devices rename <anterior> <nuevo>                 Cambia un alias
+  nina devices update-ip <alias> <direccion>             Cambia una direccion
+  nina devices suspend <alias>                           Excluye el nodo del fan-out
+  nina devices resume <alias>                            Incluye el nodo otra vez
+  nina devices edit <alias>                              Edita un nodo en terminal
+  nina devices add <alias> <direccion> <user> [port]     Agrega un nodo
+  nina devices refresh-ips                              Consulta Tailscale
+  nina devices all                                      Lista todos los estados
+  nina devices list                                     Lista nodos activos y el local
 USAGE
-}
-
-_devices_emit() {
-    _de_alias="$1"; _de_ip="$2"; _de_user="$3"; _de_port="$4"; _de_os="$5"; _de_state="${6:-}"
-    _de_kind="$(platform_type "$_de_os")"
-    [ -n "$_de_port" ] || _de_port=8022
-    if [ -n "$_de_state" ]; then
-        printf '%s %s %s %s %s %s %s\n' "$_de_alias" "${_de_ip:--}" "${_de_user:--}" "$_de_port" "$_de_kind" "${_de_os:--}" "$_de_state"
-    else
-        printf '%s %s %s %s %s %s\n' "$_de_alias" "${_de_ip:--}" "${_de_user:--}" "$_de_port" "$_de_kind" "${_de_os:--}"
-    fi
-}
-
-_devices_require_db() {
-    if [ -f "$NODES_DB" ] && [ -s "$NODES_DB" ]; then
-        return 0
-    fi
-    printf '[ERROR] nodes.db missing or empty: %s\n' "$NODES_DB" >&2
-    return 1
-}
-
-_devices_list() {
-    _skip_local="${1:-0}"
-    _devices_require_db || return 1
-    _me="$(node_alias)"
-    if [ "$_skip_local" -eq 0 ]; then
-        [ -n "$_me" ] || { printf '[ERROR] local node not registered -- run: nina self-register\n' >&2; return 1; }
-        _me_blk="$(blockdb_get "$NODES_DB" alias "$_me")"
-        [ -n "$_me_blk" ] || { printf '[ERROR] local node %s absent from %s\n' "$_me" "$NODES_DB" >&2; return 1; }
-        _devices_emit "$_me" \
-            "$(blockdb_field "$_me_blk" ip)" \
-            "$(blockdb_field "$_me_blk" user)" \
-            "$(blockdb_field "$_me_blk" port)" \
-            "$(blockdb_field "$_me_blk" os)"
-    fi
-    blockdb_aliases "$NODES_DB" | while IFS= read -r _alias; do
-        [ -n "$_alias" ] || continue
-        [ -n "$_me" ] && [ "$_alias" = "$_me" ] && continue
-        _blk="$(blockdb_get "$NODES_DB" alias "$_alias")"
-        [ -n "$_blk" ] || continue
-        _st="$(blockdb_field "$_blk" state)"; _st="${_st:-active}"
-        [ "$_st" = "active" ] || continue
-        _devices_emit "$_alias" \
-            "$(blockdb_field "$_blk" ip)" \
-            "$(blockdb_field "$_blk" user)" \
-            "$(blockdb_field "$_blk" port)" \
-            "$(blockdb_field "$_blk" os)"
-    done
-}
-_devices_all() {
-    _devices_require_db || return 1
-    blockdb_aliases "$NODES_DB" | while IFS= read -r _alias; do
-        [ -n "$_alias" ] || continue
-        _blk="$(blockdb_get "$NODES_DB" alias "$_alias")"
-        [ -n "$_blk" ] || continue
-        _st="$(blockdb_field "$_blk" state)"; _st="${_st:-active}"
-        _devices_emit "$_alias" \
-            "$(blockdb_field "$_blk" ip)" \
-            "$(blockdb_field "$_blk" user)" \
-            "$(blockdb_field "$_blk" port)" \
-            "$(blockdb_field "$_blk" os)" \
-            "$_st"
-    done
 }
 
 _devices_add() {
@@ -226,12 +165,12 @@ _devices_refresh_ips() {
                 continue
             fi
         else
-            [ -z "$_old_ip" ] || continue
             [ -n "$_ts_json" ] || continue
             _new_ip="$(printf '%s' "$_ts_json" |
                 jq -r --arg h "$_alias" \
-                    '.Peer // {} | to_entries[] | .value | select(.HostName == $h) | .TailscaleIPs[0] // empty' \
-                    2>/dev/null | head -1)"
+                    '[.Peer // {} | .[] | select(.HostName == $h)] |
+                     if length == 1 then .[0].TailscaleIPs[0] // empty else empty end' \
+                    2>/dev/null || true)"
             [ "$_new_ip" != "null" ] || _new_ip=""
         fi
 
@@ -268,6 +207,7 @@ _devices_node_set() {
         log OK "node identity set: $_alias ($(node_id)) user=$_user port=$_port"
     else
         log WARN "node identity set failed"
+        return 1
     fi
 }
 
@@ -281,6 +221,7 @@ _devices_node_add() {
         log OK "node added: $_alias ($_nid)"
     else
         log WARN "node add failed: $_alias ($_nid)"
+        return 1
     fi
 }
 
@@ -291,6 +232,7 @@ _devices_registry_set() {
         log OK "registry updated: $_alias ($_nid)"
     else
         log WARN "registry update failed: $_alias ($_nid)"
+        return 1
     fi
 }
 
@@ -350,42 +292,21 @@ _do_status() {
             --remote-only) _status_remote_only=1; shift ;;
             -h|--help)
                 cat <<'USAGE'
+Emite alias, host, usuario, puerto, tipo y SO. El nodo local va primero.
+Para ver los nodos suspendidos, usa nina devices all.
+
 usage: nina status [--remote-only]
 
-  nina status                 Emit "alias ip user port kind os", one node
-                              per line. The FIRST line is always the local
-                              node; every following line is an ACTIVE remote
-                              node. Suspended nodes are omitted.
-  nina status --remote-only   Emit remote active nodes only, no local line.
-                              This is the machine source nya consumes.
-                              Use `nina devices all` to see suspended nodes.
+  nina status --remote-only   Lista solo pares activos
+  nina status                 Lista el nodo local y los pares activos
 USAGE
                 return 0 ;;
             *) printf '[ERROR] nina status: unknown argument: %s\n' "$1" >&2; return 2 ;;
         esac
     done
     if [ "$_status_remote_only" -eq 0 ]; then
-        _check_local_suspended
         _devices_list 0
     else
         _devices_list 1
     fi
-}
-# _check_local_suspended -- warn + prompt when this node is suspended.
-_check_local_suspended() {
-    _cls_me="$(node_alias)"
-    [ -n "$_cls_me" ] || return 0
-    [ -f "$NODES_DB" ] || return 0
-    _cls_blk="$(blockdb_get "$NODES_DB" alias "$_cls_me")"
-    [ -n "$_cls_blk" ] || return 0
-    [ "$(blockdb_field "$_cls_blk" state)" = "suspended" ] || return 0
-    printf '[WARN] este nodo (%s) figura como suspended en nodes.db\n' "$_cls_me" >&2
-    [ -t 0 ] && [ -t 1 ] || return 0
-    printf 'encender este nodo ahora? [y/N]: ' >&2
-    _cls_ans=""
-    read -r _cls_ans </dev/tty || _cls_ans=""
-    case "$_cls_ans" in
-        [yY]|[yY][eE][sS]|[sS]) _devices_set_state "$_cls_me" active resume ;;
-        *) : ;;
-    esac
 }

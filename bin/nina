@@ -49,7 +49,26 @@ _print_help() {
     fi
 }
 
-_source_mods core/util.sh core/network.sh connection/hostkeys.sh core/blockdb.sh core/lock.sh core/prompt_field.sh core/dispatch.sh identity/identity.sh connection/keys.sh connection/github_key.sh connection/peer.sh identity/registry.sh identity/self_register.sh identity/prompt.sh commands/devices.sh commands/discovery.sh connection/ssh_bootstrap.sh
+_source_mods \
+    core/util.sh \
+    core/network.sh \
+    core/blockdb.sh \
+    core/lock.sh \
+    core/prompt_field.sh \
+    core/dispatch.sh \
+    identity/identity.sh \
+    identity/inventory.sh \
+    identity/registry.sh \
+    identity/self_register.sh \
+    identity/prompt.sh \
+    connection/hostkeys.sh \
+    connection/keys.sh \
+    connection/github_key.sh \
+    connection/peer.sh \
+    connection/registry_distribution.sh \
+    connection/ssh_bootstrap.sh \
+    commands/devices.sh \
+    commands/discovery.sh
 
 
 

@@ -45,6 +45,7 @@ setup_env() {
     . "$LIB_NINA/connection/keys.sh"
     # shellcheck source=/dev/null
     . "$LIB_NINA/identity/identity.sh"
+    . "$LIB_NINA/identity/inventory.sh"
     # shellcheck source=/dev/null
     . "$LIB_NINA/connection/peer.sh"
     # shellcheck source=/dev/null

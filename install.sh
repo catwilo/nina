@@ -44,11 +44,10 @@ _do_install() {
 # ---------------------------------------------------------------------------
 # Resolve install destinations
 # ---------------------------------------------------------------------------
-if [ -n "${PREFIX:-}" ] && [ -d "${PREFIX:-}/bin" ]; then
-    BINDIR="$PREFIX/bin"          # Termux
-else
-    BINDIR="$HOME/.local/bin"     # Debian / generic
-fi
+case "${PREFIX:-}" in
+    */com.termux/*) BINDIR="$PREFIX/bin" ;;
+    *) BINDIR="$HOME/.local/bin" ;;
+esac
 DATADIR="$HOME/.local/share/nina"
 LIBDIR="$DATADIR/lib"
 STATEDIR="$DATADIR/state"
@@ -135,57 +134,13 @@ fi
 # ---------------------------------------------------------------------------
 log INFO "checking dependencies..."
 _missing=""
-for _cmd in awk sed grep cut ping ssh; do
+for _cmd in awk sed grep cut git ssh ssh-keygen; do
     has "$_cmd" || _missing="$_missing $_cmd"
 done
-if ! has ip && ! has ifconfig; then _missing="$_missing ip/ifconfig"; fi
-[ -z "$_missing" ] || log WARN "MISSING hard deps:$_missing  nina will not work"
-has nmap || {
-    log WARN "nmap not found  attempting to install..."
-
-    _nmap_cmd=""
-    if [ -n "${PREFIX:-}" ] && [ -d "${PREFIX:-}/bin" ]; then
-        _nmap_cmd="pkg install -y nmap"
-    elif has apt-get; then
-        _nmap_cmd="sudo apt-get install -y nmap"
-    fi
-
-    if [ -n "$_nmap_cmd" ]; then
-        if eval "$_nmap_cmd" 2>/dev/null; then
-            log OK "nmap installed"
-        else
-            fail "nmap install failed -- nina requires nmap. Run manually: $_nmap_cmd"
-        fi
-    else
-        fail "nmap not found and no package manager detected. Install nmap manually and re-run."
-    fi
-
-    # Verify nmap is now available
-    has nmap || fail "nmap still not found after install attempt"
-}
-has scp   || log WARN "scp not found  transferencia directa no disponible"
-has ncat || {
-    log WARN "ncat not found  nclip TCP listener unavailable"
-
-    _ncat_cmd=""
-    if [ -n "${PREFIX:-}" ] && [ -d "${PREFIX:-}/bin" ]; then
-        _ncat_cmd="pkg install -y ncat"
-    elif has apt-get; then
-        _ncat_cmd="sudo apt-get install -y ncat"
-    fi
-    if [ -n "$_ncat_cmd" ]; then
-        if [ -t 0 ]; then
-            printf 'install ncat now? [y/N] '
-            read -r _ncat_ans
-            case "$_ncat_ans" in
-                y|Y) eval "$_ncat_cmd" && log OK "ncat installed" || log WARN "ncat install failed -- run manually: $_ncat_cmd" ;;
-                *) log INFO "skipping ncat install" ;;
-            esac
-        else
-            log INFO "non-interactive  skipping ncat install, run manually: $_ncat_cmd"
-        fi
-    fi
-}
+[ -z "$_missing" ] || fail "missing dependencies:$_missing"
+if ! has tailscale && ! has ip && ! has ifconfig; then
+    log INFO "automatic IP discovery unavailable; manual endpoints are supported"
+fi
 
 # ---------------------------------------------------------------------------
 # Patch shell rc: export NINA_BASE + aliases (PATH already covers BINDIR)
@@ -200,7 +155,9 @@ esac
 log INFO "shell rc: $RC_FILE"
 
 MARKER="# >>> nina"
-if grep -qF "$MARKER" "$RC_FILE" 2>/dev/null; then
+if [ -L "$RC_FILE" ]; then
+    log WARN "shell rc is a symlink; skipping managed edits: $RC_FILE"
+elif grep -qF "$MARKER" "$RC_FILE" 2>/dev/null; then
     log INFO "rc already patched  skipping"
 else
     [ -f "$RC_FILE" ] || touch "$RC_FILE"

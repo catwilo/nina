@@ -294,3 +294,35 @@ _seed_foreign_alias() {
     [ -z "$(git -C "$REGISTRY_DIR" branch --list 'chore/*')" ]
 }
 # End of devices tests.
+
+@test "registry publication rejected by origin preserves the clean checkout" {
+    before="$(git -C "$REGISTRY_DIR" rev-parse HEAD)"
+    hook="$HOME/origin.git/hooks/pre-receive"
+    printf '#!/bin/sh\nexit 1\n' > "$hook"
+    chmod +x "$hook"
+    run registry_node_add node 192.0.2.8 user 22
+    [ "$status" -ne 0 ]
+    [ "$(git -C "$REGISTRY_DIR" rev-parse HEAD)" = "$before" ]
+    [ -z "$(git -C "$REGISTRY_DIR" status --porcelain)" ]
+}
+
+@test "registry reapplies its change when another writer wins the first push" {
+    other="$BATS_TEST_TMPDIR/other"
+    git clone -q -b main "$HOME/origin.git" "$other"
+    git -C "$other" config user.email test@nina
+    git -C "$other" config user.name nina-test
+    _publish_interleaved() {
+        marker="$BATS_TEST_TMPDIR/other-writer"
+        if [ ! -f "$marker" ]; then
+            (NODES_DB="$other/nodes.db"; registry_node_add first 192.0.2.3 user 22) || return 1
+            : > "$marker"
+        fi
+        _registry_apply_add second 192.0.2.4 user 22
+    }
+
+    run _registry_transaction "test: concurrent registry writes" _publish_interleaved
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"updated by another writer"* ]]
+    [ "$(blockdb_aliases "$NODES_DB" | sort)" = $'first\nsecond' ]
+    [ -z "$(git -C "$REGISTRY_DIR" status --porcelain)" ]
+}

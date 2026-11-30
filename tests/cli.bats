@@ -16,8 +16,11 @@ setup() {
     [[ "$output" == *"hostkey-accept"* ]]
 }
 
-@test "public executable dispatches devices help through the normal lock path" {
+@test "public devices help works without taking the writer lock" {
+    mkdir -p "$BASE/tmp/nina.lock"
+    printf '%s\n' "$$" > "$BASE/tmp/nina.lock/pid"
     run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" devices --help
+    [ "$(cat "$BASE/tmp/nina.lock/pid")" = "$$" ]
     [ "$status" -eq 0 ]
     [[ "$output" == *"hostkey-refresh"* ]]
     [[ "$output" == *"hostkey-accept"* ]]
@@ -83,5 +86,14 @@ setup() {
     [ "$status" -ne 0 ]
     [[ "$output" == *"unknown node alias"* ]]
     [ ! -f "$HOME/.ssh/id_ed25519" ]
-    [ -z "$(find "$BASE" -type f -name '*.lock' -print -quit)" ]
+    [ ! -d "$BASE/tmp/nina.lock" ]
+}
+
+@test "lock contender cannot remove the live owner's lock" {
+    mkdir -p "$BASE/tmp/nina.lock"
+    printf '%s\n' "$$" > "$BASE/tmp/nina.lock/pid"
+    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" self-register
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"nina is already running"* ]]
+    [ "$(cat "$BASE/tmp/nina.lock/pid")" = "$$" ]
 }

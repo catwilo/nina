@@ -1,57 +1,51 @@
 #!/bin/sh
-# lock.sh -- session-scoped exclusive lock for nina
-#
-# Design:
-#   • Lock dir lives under BASE/tmp (session-local, not system /tmp).
-#   • Lock dir stores PID for stale-lock detection from crashed runs.
-#   • acquire_lock detects stale locks (process gone) and cleans them.
-#   • release_lock is called by cleanup_session — not directly by callers.
-#   • mkdir(1) is atomic on POSIX local filesystems; used as the primitive.
+# Local writer lock. Failed contenders never release another process's lock.
 
 _LOCK_DIR=""
-_LOCK_PID_FILE=""
+_LOCK_RECOVERY=""
 
 acquire_lock() {
-    _LOCK_DIR="$BASE/tmp/nina.lock"
-    _LOCK_PID_FILE="$_LOCK_DIR/pid"
-
-    # Stale lock recovery: lock dir exists but PID is gone
-    if [ -d "$_LOCK_DIR" ]; then
-        _existing_pid=""
-        if [ -f "$_LOCK_PID_FILE" ]; then
-            _existing_pid="$(cat "$_LOCK_PID_FILE" 2>/dev/null || true)"
-        fi
-
-        _stale=0
-        if [ -z "$_existing_pid" ]; then
-            _stale=1
-        elif ! kill -0 "$_existing_pid" 2>/dev/null; then
-            _stale=1
-        fi
-
-        if [ "$_stale" -eq 1 ]; then
-            log WARN "stale lock found (pid=${_existing_pid:-unknown}), recovering"
-            rm -rf "$_LOCK_DIR"
-        fi
+    _lock_path="$BASE/tmp/nina.lock"
+    if mkdir "$_lock_path" 2>/dev/null; then
+        _LOCK_DIR="$_lock_path"
+    else
+        # A missing PID means the owner may still be starting.
+        _lock_owner="$(cat "$_lock_path/pid" 2>/dev/null || true)"
+        case "$_lock_owner" in
+            ''|0|*[!0-9]*) ;;
+            *)
+                if ! kill -0 "$_lock_owner" 2>/dev/null &&
+                   mkdir "$_lock_path.recovery" 2>/dev/null; then
+                    _LOCK_RECOVERY="$_lock_path.recovery"
+                    if [ "$(cat "$_lock_path/pid" 2>/dev/null || true)" = "$_lock_owner" ] &&
+                       ! kill -0 "$_lock_owner" 2>/dev/null; then
+                        log WARN "recovering abandoned registry lock (pid=$_lock_owner)"
+                        if rm -f "$_lock_path/pid" && rmdir "$_lock_path" &&
+                           mkdir "$_lock_path"; then
+                            _LOCK_DIR="$_lock_path"
+                        fi
+                    fi
+                    rmdir "$_LOCK_RECOVERY"
+                    _LOCK_RECOVERY=""
+                fi
+                ;;
+        esac
     fi
-
-    # Atomic acquisition via mkdir
-    if ! mkdir "$_LOCK_DIR" 2>/dev/null; then
-        _running_pid="$(cat "$_LOCK_PID_FILE" 2>/dev/null || printf 'unknown')"
-        log ERROR "nina is already running (pid=$_running_pid)"
-        exit 1
+    if [ -z "$_LOCK_DIR" ]; then
+        log ERROR "nina is already running (pid=${_lock_owner:-starting})"
+        return 1
     fi
-
-    printf '%s\n' "$$" > "$_LOCK_PID_FILE" || {
-        log WARN "could not write PID to lock dir"
-    }
+    printf '%s\n' "$$" > "$_LOCK_DIR/pid"
 }
 
-# release_lock — removes the lock directory. Idempotent.
 release_lock() {
-    if [ -n "$_LOCK_DIR" ] && [ -d "$_LOCK_DIR" ]; then
-        rm -rf "$_LOCK_DIR"
+    if [ -n "$_LOCK_DIR" ]; then
+        rm -f "$_LOCK_DIR/pid"
+        rmdir "$_LOCK_DIR" 2>/dev/null || true
+    fi
+    if [ -n "$_LOCK_RECOVERY" ]; then
+        rmdir "$_LOCK_RECOVERY" 2>/dev/null || true
     fi
     _LOCK_DIR=""
-    _LOCK_PID_FILE=""
+    _LOCK_RECOVERY=""
 }

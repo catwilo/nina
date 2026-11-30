@@ -61,7 +61,7 @@ blockdb_field() {
 # Atomic: writes to a temp file, then mv.
 blockdb_upsert() {
     _bu_db="$1"; _bu_key="$2"; _bu_val="$3"; _bu_block="$4"
-    _bu_tmp="$(mktemp "${TMPDIR:-/tmp}/blockdb.XXXXXX")"
+    _bu_tmp="$(mktemp "$_bu_db.XXXXXX")" || return 1
 
     if [ -f "$_bu_db" ] && [ -s "$_bu_db" ]; then
         awk -v k="$_bu_key" -v v="$_bu_val" '
@@ -82,16 +82,19 @@ blockdb_upsert() {
                     first = 0
                 }
             }
-        ' "$_bu_db" > "$_bu_tmp" 2>/dev/null
+        ' "$_bu_db" > "$_bu_tmp" || { rm -f "$_bu_tmp"; return 1; }
     fi
 
     if [ -s "$_bu_tmp" ]; then
-        printf '\n%s\n' "$_bu_block" >> "$_bu_tmp"
+        _bu_format='\n%s\n'
     else
-        printf '%s\n' "$_bu_block" >> "$_bu_tmp"
+        _bu_format='%s\n'
     fi
-
-    mv -f "$_bu_tmp" "$_bu_db"
+    if ! printf "$_bu_format" "$_bu_block" >> "$_bu_tmp" ||
+       ! mv -f "$_bu_tmp" "$_bu_db"; then
+        rm -f "$_bu_tmp"
+        return 1
+    fi
 }
 
 # blockdb_remove db_path match_key match_value -- removes the matching
@@ -99,7 +102,7 @@ blockdb_upsert() {
 blockdb_remove() {
     _br_db="$1"; _br_key="$2"; _br_val="$3"
     [ -f "$_br_db" ] || return 0
-    _br_tmp="$(mktemp "${TMPDIR:-/tmp}/blockdb.XXXXXX")"
+    _br_tmp="$(mktemp "$_br_db.XXXXXX")" || return 1
     awk -v k="$_br_key" -v v="$_br_val" '
         BEGIN { RS=""; FS="\n"; first=1 }
         {
@@ -118,8 +121,8 @@ blockdb_remove() {
                 first = 0
             }
         }
-    ' "$_br_db" > "$_br_tmp" 2>/dev/null
-    mv -f "$_br_tmp" "$_br_db"
+    ' "$_br_db" > "$_br_tmp" || { rm -f "$_br_tmp"; return 1; }
+    mv -f "$_br_tmp" "$_br_db" || { rm -f "$_br_tmp"; return 1; }
 }
 
 

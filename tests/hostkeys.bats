@@ -19,7 +19,7 @@ _seed_published_node() {
     HOSTKEY_SCAN='SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
     _get_host_key_fingerprint() {
         [ "$NODES_DB" != "$REGISTRY_DIR/nodes.db" ] || return 91
-        [ "$(git -C "$REGISTRY_DIR" branch --show-current)" != main ] || return 92
+        [ "$(git -C "$REGISTRY_DIR" branch --show-current)" = main ] || return 92
         : > "$BATS_TEST_TMPDIR/scan-ran-inside-transaction"
         printf '%s\n' "$HOSTKEY_SCAN"
     }
