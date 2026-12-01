@@ -17,26 +17,27 @@ Shipped to origin/main (commit 94b2d72). Not yet deployed to tx2.
 
 ## Problem Statement
 
-Historical investigation of the launcher replaced by nya.
+This note describes the former SSH launcher. Use `nya` for current
+remote operations.
 
-Running install.sh (which calls ssh_key_bootstrap -> el antiguo lanzador SSH internally)
-produces an interactive password prompt against tx2, even though
+Running install.sh calls ssh_key_bootstrap, which uses the former SSH
+launcher and produces an interactive password prompt against tx2, even though
 ssh_key_bootstrap explicitly sets NOEMAP_SSH_ROLE=automation to force
 BatchMode (fail-fast, never prompt) via ssh_config's Match block.
 
 ## Root Cause
 
-el antiguo script de conexion line 72:
+At line 72, the former SSH launcher runs:
+
     export NOEMAP_SSH_ROLE=interactive
 
 This is unconditional. When ssh_key_bootstrap (install.sh line 337)
-exports NOEMAP_SSH_ROLE=automation and then calls el antiguo lanzador SSH as a subprocess
-(line 395/432: `el antiguo lanzador SSH "$_ka" "true" </dev/null >/dev/null 2>&1`), the
-exported value is inherited into el antiguo lanzador SSH's process -- but el antiguo lanzador SSH's own
-line 72 immediately overwrites it with "interactive" before connecting,
-discarding the caller's intent.
+exports NOEMAP_SSH_ROLE=automation and invokes the launcher to run `true`
+without terminal input or output (lines 395 and 432), the launcher
+inherits the value. Line 72 immediately overwrites it with "interactive"
+before connecting.
 
-Consequence: by the time _ssh_connect() (el antiguo lanzador SSH line 81-88) actually
+Consequence: by the time _ssh_connect() (launcher lines 81-88) actually
 invokes ssh, NOEMAP_SSH_ROLE is "interactive", not "automation". This
 activates ssh_config's Match block for ControlMaster (line 26-27,
 config/ssh_config) instead of the BatchMode block (line 38-39). Without
@@ -48,27 +49,25 @@ Confirmed NOT the cause (ruled out):
   and would work if NOEMAP_SSH_ROLE reached ssh as "automation".
 - ssh_key_bootstrap (both the install.sh-embedded copy, lines 334-440,
   and the extracted lib/ssh_bootstrap.sh) correctly exports
-  NOEMAP_SSH_ROLE=automation and calls el antiguo lanzador SSH with </dev/null redirection
-  -- the export itself is correct on the caller side.
-- The bug is isolated entirely to el antiguo script de conexion line 72.
+  NOEMAP_SSH_ROLE=automation and redirects the launcher's stdin from
+  `/dev/null`.
+- The bug is isolated to line 72 of the former launcher.
 
 ## Fix Plan (NOT YET IMPLEMENTED)
 
-1. el antiguo script de conexion line 72: only export NOEMAP_SSH_ROLE=interactive if the
-   variable is not already set by the caller. E.g.:
+1. At line 72 of the former launcher, export NOEMAP_SSH_ROLE=interactive
+   only if the caller has left the variable unset. For example:
      : "${NOEMAP_SSH_ROLE:=interactive}"
      export NOEMAP_SSH_ROLE
    This preserves current behavior for direct human invocation (no
    prior value set -> defaults to interactive) while letting
-   ssh_key_bootstrap's automation value survive when el antiguo lanzador SSH is called
-   as an internal subroutine.
-2. Verify no other caller of el antiguo lanzador SSH relies on the unconditional overwrite
+   ssh_key_bootstrap's automation value survive a call to the launcher.
+2. Verify no other caller relies on the unconditional overwrite
    (grep for NOEMAP_SSH_ROLE across the repo before changing).
 3. Smoke test: reproduce the failing case (a devices.db entry for a
-   host with no authorized key yet) and confirm el antiguo lanzador SSH now fails fast
-   (no password prompt) when invoked with NOEMAP_SSH_ROLE=automation
-   pre-set, while direct `el antiguo lanzador SSH <alias>` from an interactive shell still
-   behaves as before (ControlMaster auto, prompts normally if needed).
+   host with no authorized key yet) and confirm the launcher fails fast
+   with NOEMAP_SSH_ROLE=automation. Verify that invoking it directly from
+   an interactive shell still uses ControlMaster and prompts if needed.
 4. Root-cause confirmation still needs one more live check: run `noemap`
    itself (not just install.sh) end-to-end against the now-cloned local
    registry, and confirm noemap's own local config/state matches what
@@ -76,12 +75,11 @@ Confirmed NOT the cause (ruled out):
    missing, create it, then re-confirm noemap actually reads/uses it.
 
 ## Files Read So Far (this bug)
-- el antiguo script de conexion (full)
+- Former SSH launcher (full)
 - install.sh lines 304-461 (ssh_key_bootstrap embedded copy + config/ssh_config)
 - lib/ssh_bootstrap.sh (full, ruled out)
 - config/ssh_config (full)
 
 ## NEXT STEP
-Implement el antiguo script de conexion fix (fix plan point 1), grep-verify no other caller
-assumption breaks (point 2), smoke test both paths (point 3), then run
-noemap live per point 4 before considering this closed.
+The remaining steps at the time of this investigation were to apply
+and test the launcher fix, then verify noemap against the registry.
