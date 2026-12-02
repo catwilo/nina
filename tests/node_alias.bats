@@ -82,3 +82,62 @@ _seed_self() {
     _registry_apply_letter C
     [ "$(nina_node_letter_ensure)" = C ]
 }
+
+@test "registry backfill assigns every node including suspended nodes" {
+    cat > "$NODES_DB" <<'DB'
+node_id: old
+alias: tx1
+state: suspended
+
+node_id: middle
+alias: db1
+state: active
+short_prefix: C
+
+node_id: local
+alias: tx2
+state: active
+DB
+    _registry_backfill_letters
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" node_id old)" short_prefix)" = A ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" node_id middle)" short_prefix)" = C ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" node_id local)" short_prefix)" = B ]
+}
+
+@test "registry backfill rejects duplicate letters" {
+    cat > "$NODES_DB" <<'DB'
+node_id: first
+short_prefix: A
+
+node_id: second
+short_prefix: A
+DB
+    ! _registry_backfill_letters
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" node_id second)" short_prefix)" = A ]
+}
+
+@test "historical db1 C is preserved while all nodes receive letters" {
+    cat > "$NODES_DB" <<'DB'
+node_id: tx1-id
+alias: tx1
+state: suspended
+
+node_id: db1-id
+alias: db1
+state: active
+
+node_id: db2-id
+alias: db2
+state: active
+
+node_id: tx2-id
+alias: tx2
+state: active
+DB
+    _registry_apply_letter C db1
+    _registry_backfill_letters
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias tx1)" short_prefix)" = A ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db1)" short_prefix)" = C ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db2)" short_prefix)" = B ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias tx2)" short_prefix)" = D ]
+}

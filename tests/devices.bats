@@ -244,6 +244,9 @@ _seed_foreign_alias() {
     git -C "$REGISTRY_DIR" add nodes.db
     git -C "$REGISTRY_DIR" commit -q -m seed
     git -C "$REGISTRY_DIR" push -q origin main
+    run registry_node_update db1 state active
+    [ "$status" -eq 0 ]
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db1)" short_prefix)" = A ]
     _before="$(git -C "$REGISTRY_DIR" rev-parse HEAD)"
     run registry_node_update db1 state active
     [ "$status" -eq 0 ]

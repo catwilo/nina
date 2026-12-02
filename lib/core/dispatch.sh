@@ -69,14 +69,19 @@ nina_dispatch() {
                     nina_node_prefix_ensure ;;
                 letter)
                     if [ "${2:-}" = set ]; then
-                        [ "$#" -eq 3 ] || { printf 'usage: nina identity letter set A-Z\n' >&2; return 2; }
-                        nina_node_letter_set "$3"
+                        if [ "$#" -eq 3 ]; then
+                            nina_node_letter_set "$3"
+                        elif [ "$#" -eq 4 ]; then
+                            nina_node_letter_set "$3" "$4"
+                        else
+                            printf 'usage: nina identity letter set [alias] A-Z\n' >&2; return 2
+                        fi
                     else
-                        [ "$#" -eq 1 ] || { printf 'usage: nina identity letter [set A-Z]\n' >&2; return 2; }
+                        [ "$#" -eq 1 ] || { printf 'usage: nina identity letter [set [alias] A-Z]\n' >&2; return 2; }
                         nina_node_letter_ensure
                     fi
                     ;;
-                *) printf 'usage: nina identity prefix|letter [set A-Z]\n' >&2; return 2 ;;
+                *) printf 'usage: nina identity prefix|letter [set [alias] A-Z]\n' >&2; return 2 ;;
             esac
             ;;
         devices)        _do_devices "$@" ;;

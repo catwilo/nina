@@ -28,6 +28,64 @@ _registry_sync_local() {
     }
 }
 
+# Keep every registered node, including suspended ones, assigned a unique letter.
+# Existing letters are reserved before filling gaps in registry order.
+_registry_backfill_letters() {
+    _rbl_tmp="$(mktemp "$NODES_DB.XXXXXX")" || return 1
+    if ! awk '
+        BEGIN { RS="" }
+        {
+            if ($0 == "") next
+            record[++count] = $0
+            n = split($0, lines, "\n")
+            for (i = 1; i <= n; i++) {
+                if (lines[i] ~ /^short_prefix: /) {
+                    letter[count] = substr(lines[i], 15)
+                    break
+                }
+            }
+            if (letter[count] != "") {
+                if (letter[count] !~ /^[A-Z]$/ || used[letter[count]]++) {
+                    printf "[ERROR] invalid or duplicate short node letter: %s\n", letter[count] > "/dev/stderr"
+                    bad = 1
+                }
+            }
+        }
+        END {
+            if (bad) exit 1
+            alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            for (r = 1; r <= count; r++) {
+                if (letter[r] == "") {
+                    for (j = 1; j <= length(alphabet); j++) {
+                        candidate = substr(alphabet, j, 1)
+                        if (!used[candidate]) { letter[r] = candidate; used[candidate] = 1; break }
+                    }
+                    if (letter[r] == "") {
+                        print "[ERROR] no short node letters remain" > "/dev/stderr"
+                        exit 1
+                    }
+                }
+            }
+            for (r = 1; r <= count; r++) {
+                n = split(record[r], lines, "\n")
+                found = 0
+                if (r > 1) print ""
+                for (i = 1; i <= n; i++) {
+                    if (lines[i] ~ /^short_prefix: /) {
+                        print "short_prefix: " letter[r]
+                        found = 1
+                    } else print lines[i]
+                }
+                if (!found) print "short_prefix: " letter[r]
+            }
+        }
+    ' "$NODES_DB" > "$_rbl_tmp"; then
+        rm -f "$_rbl_tmp"
+        return 1
+    fi
+    mv -f "$_rbl_tmp" "$NODES_DB"
+}
+
 # Build from a private index. Rejected pushes leave the working copy intact.
 _registry_commit_candidate() (
     cd "$1" || exit 1
@@ -81,7 +139,8 @@ _registry_transaction() (
         else
             : > "$_rt_candidate" || exit 1
         fi
-        (NODES_DB="$_rt_candidate"; export NODES_DB; "$_rt_operation" "$@") || exit $?
+        (NODES_DB="$_rt_candidate"; export NODES_DB;
+         "$_rt_operation" "$@" && _registry_backfill_letters) || exit $?
         cmp -s "$_rt_candidate" "$_rt_db" && exit 0
 
         _rt_commit="$(_registry_commit_candidate "$_rt_dir" "$_rt_tmp" "$_rt_base" "$_rt_message")" || exit 1
@@ -215,9 +274,15 @@ nina_node_letter_ensure() {
 
 _registry_apply_letter() {
     _ral_letter="$1"
+    _ral_alias="${2:-}"
     case "$_ral_letter" in [A-Z]) ;; *) printf '[ERROR] letter must be A-Z\n' >&2; return 2 ;; esac
-    _ral_id="$(node_id)" || return 1
-    _ral_row="$(blockdb_get "$NODES_DB" node_id "$_ral_id")"
+    if [ -n "$_ral_alias" ]; then
+        _ral_row="$(blockdb_get "$NODES_DB" alias "$_ral_alias")"
+        _ral_id="$(blockdb_field "$_ral_row" node_id)"
+    else
+        _ral_id="$(node_id)" || return 1
+        _ral_row="$(blockdb_get "$NODES_DB" node_id "$_ral_id")"
+    fi
     [ -n "$_ral_row" ] || { printf '[ERROR] register this node first\n' >&2; return 1; }
     _ral_owner="$(blockdb_get "$NODES_DB" short_prefix "$_ral_letter")"
     if [ -n "$_ral_owner" ] && [ "$(blockdb_field "$_ral_owner" node_id)" != "$_ral_id" ]; then
@@ -233,7 +298,11 @@ _registry_apply_letter() {
 }
 
 nina_node_letter_set() {
-    _registry_transaction "chore(registry): set short node letter $1" _registry_apply_letter "$1"
+    if [ "$#" -eq 2 ]; then
+        _registry_transaction "chore(registry): set short node letter $2 for $1" _registry_apply_letter "$2" "$1"
+    else
+        _registry_transaction "chore(registry): set short node letter $1" _registry_apply_letter "$1"
+    fi
 }
 
 # _registry_write NODE_ID ALIAS USER PORT OS KIND ROOT [IP] -- public identity API.

@@ -6,9 +6,12 @@ SSH key distribution. Remote execution and file transfer are handled by
 
 Nina assigns a stable task-ID prefix as part of node registration and exposes
 it to clients with `nina identity prefix`. It also reserves the first
-available letter A-Z on registration for short IDs. Read it with
+available letter A-Z for every registered node, including suspended nodes,
+on each registry update. Read it with
 `nina identity letter`, or change it with `nina identity letter set A`
-when the requested letter is free.
+when the requested letter is free. An existing node can be assigned with
+`nina identity letter set <alias> <letter>`; the same registry update fills
+letters for every other node.
 
 Production shell: POSIX sh. Core operations use Git and OpenSSH.
 Tailscale tools are optional for address refresh.

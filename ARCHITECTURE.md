@@ -31,6 +31,7 @@ status command prints the local node first and never changes its state.
 
 ## Short node letters
 
-The registry writer assigns the first available A-Z to a new identity and
-keeps that letter on updates. Manual reassignment checks uniqueness in the
+Every registry transaction fills missing letters A-Z in registry order,
+including suspended nodes, and rejects duplicate or invalid letters.
+Existing letters remain stable on updates. Manual reassignment, including by node alias, checks uniqueness in the
 registry transaction. Consumers read it through `nina identity letter`.
