@@ -52,3 +52,14 @@ _seed_self() {
     [ -f "$NODE_CONFIG" ]
     [ "$(cat "$NODE_CONFIG")" = "tx2|u|8022|android|phone|no" ]
 }
+
+@test "node registration assigns stable task prefix and exposes it through Nina" {
+    _nid="$(node_id)"
+    _registry_apply_identity "$_nid" db2 u 22 debian laptop no 127.0.0.1
+    _row="$(blockdb_get "$NODES_DB" node_id "$_nid")"
+    _prefix="$(blockdb_field "$_row" task_prefix)"
+    [[ "$_prefix" =~ ^N[0-9a-f]{16}$ ]]
+    [ "$(nina_node_prefix_ensure)" = "$_prefix" ]
+    _registry_apply_identity "$_nid" db2 u 22 debian laptop no 127.0.0.1
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" node_id "$_nid")" task_prefix)" = "$_prefix" ]
+}

@@ -9,6 +9,8 @@ consumes the active peer inventory for remote operations.
 - bin/nina loads modules and routes the public CLI.
 - lib/core manages writer locks, sessions and the block database format.
 - lib/identity/identity.sh manages the local identity and offline cache.
+- Node registration assigns the stable task-ID prefix, exposed to consumers
+  through `nina identity prefix`.
 - lib/identity/inventory.sh emits a consistent snapshot. The public format
   keeps six fields. The transport snapshot adds role and host fingerprint.
 - lib/identity/registry.sh owns mutations and publication. A private Git

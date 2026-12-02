@@ -15,6 +15,7 @@ OPERACIONES OCASIONALES
   nina distribute                 Actualiza el registro en los pares activos
 
 CONSULTA Y GESTION
+  nina identity prefix           Imprime el prefijo estable de esta identidad
   nina --help                     Muestra esta ayuda
   nina devices --help             Muestra los comandos de gestion
   nina devices refresh-ips        Actualiza direcciones desde Tailscale

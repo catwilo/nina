@@ -25,7 +25,7 @@ USAGE
 nina_dispatch() {
     _sub="${1:-all}"
     case "$_sub" in
-        self-register|ssh-setup|bootstrap-keys|distribute|status|devices|github-key|all)
+        self-register|ssh-setup|bootstrap-keys|distribute|status|devices|github-key|identity|all)
             if [ "$#" -gt 0 ]; then
                 shift
             fi
@@ -62,6 +62,10 @@ nina_dispatch() {
             ;;
         github-key)     _do_github_key "$@" ;;
         status)         _do_status "$@" ;;
+        identity)
+            [ "${1:-}" = prefix ] || { printf 'usage: nina identity prefix\n' >&2; return 2; }
+            nina_node_prefix_ensure
+            ;;
         devices)        _do_devices "$@" ;;
         all)            _do_all ;;
     esac

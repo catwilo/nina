@@ -108,6 +108,10 @@ MACHINE_SEED="${MACHINE_SEED:-$(_identity_statedir)/machine-seed}"
 # it on every successful node_alias_set() (miko-task nina#295).
 NODE_CONFIG="${NODE_CONFIG:-$(_identity_statedir)/node-config}"
 
+nina_node_prefix() {
+    nina_node_prefix_ensure
+}
+
 
 # _node_config_save ALIAS USER PORT -- writes the local cache file via
 # mkit's atomic flow. Best-effort: a failure here does not block the

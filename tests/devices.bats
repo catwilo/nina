@@ -164,7 +164,7 @@ _seed_foreign_alias() {
 
 @test "registry_write: keeps the previous hostkey when the scan returns nothing" {
     _nid="$(node_id)"
-    printf 'node_id: %s\nalias: db2\nuser: u\nport: 8022\nos: debian\nkind: laptop\nroot: no\nhostkey: SHA256:prevkey\nip: 10.0.0.5\nstate: active\n' "$_nid" >> "$NODES_DB"
+    printf 'node_id: %s\nalias: db2\nuser: u\nport: 8022\nos: debian\nkind: laptop\nroot: no\nhostkey: SHA256:prevkey\nip: 10.0.0.5\nstate: active\ntask_prefix: N%s\n' "$_nid" "$(printf '%s' "$_nid" | sha256sum | cut -c1-16)" >> "$NODES_DB"
     git -C "$REGISTRY_DIR" add nodes.db
     git -C "$REGISTRY_DIR" commit -q -m "seed"
     git -C "$REGISTRY_DIR" push -q origin main

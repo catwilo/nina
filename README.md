@@ -4,6 +4,9 @@ Nina manages node identity, the shared node inventory, SSH host-key trust and
 SSH key distribution. Remote execution and file transfer are handled by
 [nya](https://github.com/catwilo/nya).
 
+Nina assigns a stable task-ID prefix as part of node registration and exposes
+it to clients with `nina identity prefix`.
+
 Production shell: POSIX sh. Core operations use Git and OpenSSH.
 Tailscale tools are optional for address refresh.
 

@@ -108,7 +108,6 @@ _registry_apply_identity() {
     _rw_kind="$6"
     _rw_root="$7"
     _rw_ip="${8:-}"
-
     if [ -z "$_rw_nid" ] || [ -z "$_rw_alias" ] || [ -z "$_rw_user" ] ||
        [ -z "$_rw_port" ] || [ -z "$_rw_os" ] || [ -z "$_rw_kind" ] ||
        [ -z "$_rw_root" ]; then
@@ -155,8 +154,16 @@ _registry_apply_identity() {
     fi
 
     _rw_prev_row="$(blockdb_get "$NODES_DB" node_id "$_rw_nid")"
+    if [ -z "$_rw_prev_row" ]; then
+        _rw_prev_row="$(blockdb_get "$NODES_DB" alias "$_rw_alias")"
+    fi
     _rw_prev_state="$(blockdb_field "$_rw_prev_row" state)"
     _rw_state="${_rw_prev_state:-active}"
+    _rw_task_prefix="$(blockdb_field "$_rw_prev_row" task_prefix)"
+    if [ -z "$_rw_task_prefix" ]; then
+        _rw_digest="$(printf '%s' "$_rw_nid" | sha256sum | cut -c1-16)" || return 1
+        _rw_task_prefix="N${_rw_digest}"
+    fi
     _rw_prev_hk=""
     [ -n "$_rw_prev_row" ] && _rw_prev_hk="$(blockdb_field "$_rw_prev_row" hostkey)"
 
@@ -168,12 +175,24 @@ _registry_apply_identity() {
     fi
 
     _rw_ip="${_rw_ip:-$(blockdb_field "$_rw_prev_row" ip)}"
-    _rw_target="$(printf 'node_id: %s\nalias: %s\nuser: %s\nport: %s\nos: %s\nkind: %s\nroot: %s\nhostkey: %s\nip: %s\nstate: %s\n' \
+    _rw_target="$(printf 'node_id: %s\nalias: %s\nuser: %s\nport: %s\nos: %s\nkind: %s\nroot: %s\nhostkey: %s\nip: %s\nstate: %s\ntask_prefix: %s\n' \
         "$_rw_nid" "$_rw_alias" "$_rw_user" "$_rw_port" "$_rw_os" "$_rw_kind" "$_rw_root" \
-        "${_rw_hk:-}" "${_rw_ip:-}" "$_rw_state")"
+        "${_rw_hk:-}" "${_rw_ip:-}" "$_rw_state" "$_rw_task_prefix")"
 
     [ "$_rw_prev_row" = "$_rw_target" ] && return 0
     blockdb_upsert "$NODES_DB" node_id "$_rw_nid" "$_rw_target"
+}
+
+nina_node_prefix_ensure() {
+    _npe_row="$(node_registry_row)"
+    _npe_prefix="$(blockdb_field "$_npe_row" task_prefix)"
+    case "$_npe_prefix" in N????????????????) printf '%s\n' "$_npe_prefix"; return 0 ;; esac
+    [ -n "$_npe_row" ] || {
+        printf '[ERROR] this node is not registered; run nina self-register\n' >&2
+        return 1
+    }
+    printf '[ERROR] registered node has no task prefix; run nina self-register to assign one\n' >&2
+    return 1
 }
 
 # _registry_write NODE_ID ALIAS USER PORT OS KIND ROOT [IP] -- public identity API.
