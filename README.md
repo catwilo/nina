@@ -5,7 +5,10 @@ SSH key distribution. Remote execution and file transfer are handled by
 [nya](https://github.com/catwilo/nya).
 
 Nina assigns a stable task-ID prefix as part of node registration and exposes
-it to clients with `nina identity prefix`.
+it to clients with `nina identity prefix`. It also reserves the first
+available letter A-Z on registration for short IDs. Read it with
+`nina identity letter`, or change it with `nina identity letter set A`
+when the requested letter is free.
 
 Production shell: POSIX sh. Core operations use Git and OpenSSH.
 Tailscale tools are optional for address refresh.

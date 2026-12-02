@@ -63,8 +63,21 @@ nina_dispatch() {
         github-key)     _do_github_key "$@" ;;
         status)         _do_status "$@" ;;
         identity)
-            [ "${1:-}" = prefix ] || { printf 'usage: nina identity prefix\n' >&2; return 2; }
-            nina_node_prefix_ensure
+            case "${1:-}" in
+                prefix)
+                    [ "$#" -eq 1 ] || { printf 'usage: nina identity prefix\n' >&2; return 2; }
+                    nina_node_prefix_ensure ;;
+                letter)
+                    if [ "${2:-}" = set ]; then
+                        [ "$#" -eq 3 ] || { printf 'usage: nina identity letter set A-Z\n' >&2; return 2; }
+                        nina_node_letter_set "$3"
+                    else
+                        [ "$#" -eq 1 ] || { printf 'usage: nina identity letter [set A-Z]\n' >&2; return 2; }
+                        nina_node_letter_ensure
+                    fi
+                    ;;
+                *) printf 'usage: nina identity prefix|letter [set A-Z]\n' >&2; return 2 ;;
+            esac
             ;;
         devices)        _do_devices "$@" ;;
         all)            _do_all ;;

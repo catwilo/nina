@@ -164,6 +164,16 @@ _registry_apply_identity() {
         _rw_digest="$(printf '%s' "$_rw_nid" | sha256sum | cut -c1-16)" || return 1
         _rw_task_prefix="N${_rw_digest}"
     fi
+    _rw_short_prefix="$(blockdb_field "$_rw_prev_row" short_prefix)"
+    if [ -z "$_rw_short_prefix" ]; then
+        for _rw_letter in A B C D E F G H I J K L M N O P Q R S T U V W X Y Z; do
+            if [ -z "$(blockdb_get "$NODES_DB" short_prefix "$_rw_letter")" ]; then
+                _rw_short_prefix="$_rw_letter"
+                break
+            fi
+        done
+        [ -n "$_rw_short_prefix" ] || { printf '[ERROR] no short node letters remain\n' >&2; return 1; }
+    fi
     _rw_prev_hk=""
     [ -n "$_rw_prev_row" ] && _rw_prev_hk="$(blockdb_field "$_rw_prev_row" hostkey)"
 
@@ -175,9 +185,9 @@ _registry_apply_identity() {
     fi
 
     _rw_ip="${_rw_ip:-$(blockdb_field "$_rw_prev_row" ip)}"
-    _rw_target="$(printf 'node_id: %s\nalias: %s\nuser: %s\nport: %s\nos: %s\nkind: %s\nroot: %s\nhostkey: %s\nip: %s\nstate: %s\ntask_prefix: %s\n' \
+    _rw_target="$(printf 'node_id: %s\nalias: %s\nuser: %s\nport: %s\nos: %s\nkind: %s\nroot: %s\nhostkey: %s\nip: %s\nstate: %s\ntask_prefix: %s\nshort_prefix: %s\n' \
         "$_rw_nid" "$_rw_alias" "$_rw_user" "$_rw_port" "$_rw_os" "$_rw_kind" "$_rw_root" \
-        "${_rw_hk:-}" "${_rw_ip:-}" "$_rw_state" "$_rw_task_prefix")"
+        "${_rw_hk:-}" "${_rw_ip:-}" "$_rw_state" "$_rw_task_prefix" "$_rw_short_prefix")"
 
     [ "$_rw_prev_row" = "$_rw_target" ] && return 0
     blockdb_upsert "$NODES_DB" node_id "$_rw_nid" "$_rw_target"
@@ -193,6 +203,37 @@ nina_node_prefix_ensure() {
     }
     printf '[ERROR] registered node has no task prefix; run nina self-register to assign one\n' >&2
     return 1
+}
+
+nina_node_letter_ensure() {
+    _nle_row="$(node_registry_row)"
+    _nle_letter="$(blockdb_field "$_nle_row" short_prefix)"
+    case "$_nle_letter" in [A-Z]) printf '%s\n' "$_nle_letter"; return 0 ;; esac
+    printf '[ERROR] no short node letter; run nina self-register\n' >&2
+    return 1
+}
+
+_registry_apply_letter() {
+    _ral_letter="$1"
+    case "$_ral_letter" in [A-Z]) ;; *) printf '[ERROR] letter must be A-Z\n' >&2; return 2 ;; esac
+    _ral_id="$(node_id)" || return 1
+    _ral_row="$(blockdb_get "$NODES_DB" node_id "$_ral_id")"
+    [ -n "$_ral_row" ] || { printf '[ERROR] register this node first\n' >&2; return 1; }
+    _ral_owner="$(blockdb_get "$NODES_DB" short_prefix "$_ral_letter")"
+    if [ -n "$_ral_owner" ] && [ "$(blockdb_field "$_ral_owner" node_id)" != "$_ral_id" ]; then
+        printf '[ERROR] letter %s belongs to another node\n' "$_ral_letter" >&2
+        return 1
+    fi
+    _ral_updated="$(printf '%s\n' "$_ral_row" | awk -v value="$_ral_letter" '
+        /^short_prefix: / { print "short_prefix: " value; found=1; next }
+        { print }
+        END { if (!found) print "short_prefix: " value }
+    ')" || return 1
+    blockdb_upsert "$NODES_DB" node_id "$_ral_id" "$_ral_updated"
+}
+
+nina_node_letter_set() {
+    _registry_transaction "chore(registry): set short node letter $1" _registry_apply_letter "$1"
 }
 
 # _registry_write NODE_ID ALIAS USER PORT OS KIND ROOT [IP] -- public identity API.

@@ -28,3 +28,9 @@ lock and a rejected contender cannot release the holder's lock.
 
 Suspended peers are excluded from the transport snapshot. The public
 status command prints the local node first and never changes its state.
+
+## Short node letters
+
+The registry writer assigns the first available A-Z to a new identity and
+keeps that letter on updates. Manual reassignment checks uniqueness in the
+registry transaction. Consumers read it through `nina identity letter`.

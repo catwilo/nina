@@ -16,6 +16,8 @@ OPERACIONES OCASIONALES
 
 CONSULTA Y GESTION
   nina identity prefix           Imprime el prefijo estable de esta identidad
+  nina identity letter           Imprime la letra corta asignada al nodo
+  nina identity letter set A       Cambia la letra si esta libre
   nina --help                     Muestra esta ayuda
   nina devices --help             Muestra los comandos de gestion
   nina devices refresh-ips        Actualiza direcciones desde Tailscale

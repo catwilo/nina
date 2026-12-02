@@ -63,3 +63,22 @@ _seed_self() {
     _registry_apply_identity "$_nid" db2 u 22 debian laptop no 127.0.0.1
     [ "$(blockdb_field "$(blockdb_get "$NODES_DB" node_id "$_nid")" task_prefix)" = "$_prefix" ]
 }
+
+@test "short node letters are stable and allocated in order" {
+    _nid="$(node_id)"
+    _registry_apply_identity "$_nid" db2 u 22 debian laptop no 127.0.0.1
+    [ "$(nina_node_letter_ensure)" = A ]
+    _registry_apply_identity other-node db3 u 22 debian laptop no 127.0.0.2
+    [ "$(blockdb_field "$(blockdb_get "$NODES_DB" node_id other-node)" short_prefix)" = B ]
+    _registry_apply_identity "$_nid" db2 u 22 debian laptop no 127.0.0.1
+    [ "$(nina_node_letter_ensure)" = A ]
+}
+
+@test "short node letter change rejects a letter owned by another node" {
+    _nid="$(node_id)"
+    _registry_apply_identity "$_nid" db2 u 22 debian laptop no 127.0.0.1
+    _registry_apply_identity other-node db3 u 22 debian laptop no 127.0.0.2
+    ! _registry_apply_letter B
+    _registry_apply_letter C
+    [ "$(nina_node_letter_ensure)" = C ]
+}
