@@ -64,6 +64,16 @@ nina_dispatch() {
         status)         _do_status "$@" ;;
         identity)
             case "${1:-}" in
+                show)
+                    [ "$#" -eq 1 ] || { printf "usage: nina identity show\n" >&2; return 2; }
+                    _identity_id=$(node_id) || return 1
+                    _identity_alias=$(node_alias) || return 1
+                    [ -n "$_identity_id" ] && [ -n "$_identity_alias" ] || { printf "[ERROR] Nina identity is not registered\n" >&2; return 1; }
+                    printf "%s %s\n" "$_identity_id" "$_identity_alias" ;;
+                alias)
+                    [ "$#" -eq 2 ] || { printf "usage: nina identity alias <node-id>\n" >&2; return 2; }
+                    _identity_block=$(blockdb_get "$NODES_DB" node_id "$2")
+                    blockdb_field "$_identity_block" alias ;;
                 prefix)
                     [ "$#" -eq 1 ] || { printf 'usage: nina identity prefix\n' >&2; return 2; }
                     nina_node_prefix_ensure ;;

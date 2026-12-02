@@ -15,6 +15,8 @@ OPERACIONES OCASIONALES
   nina distribute                 Actualiza el registro en los pares activos
 
 CONSULTA Y GESTION
+  nina identity show             Imprime ID y alias locales para otros comandos
+  nina identity alias <id>       Resuelve un ID registrado a su alias
   nina identity prefix           Imprime el prefijo estable de esta identidad
   nina identity letter           Imprime la letra corta asignada al nodo
   nina identity letter set A      Cambia la letra local si esta libre

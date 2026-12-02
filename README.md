@@ -12,6 +12,9 @@ on each registry update. Read it with
 when the requested letter is free. An existing node can be assigned with
 `nina identity letter set <alias> <letter>`; the same registry update fills
 letters for every other node.
+Use `nina identity show` to print the local ID and alias for clients.
+Use `nina identity alias <id>` to resolve a registered node ID.
+
 
 Production shell: POSIX sh. Core operations use Git and OpenSSH.
 Tailscale tools are optional for address refresh.

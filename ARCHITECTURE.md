@@ -13,6 +13,8 @@ consumes the active peer inventory for remote operations.
   through `nina identity prefix`.
 - lib/identity/inventory.sh emits a consistent snapshot. The public format
   keeps six fields. The transport snapshot adds role and host fingerprint.
+- `nina identity show` exposes the local node ID and alias to clients.
+- `nina identity alias <id>` resolves registered owners for lock reports.
 - lib/identity/registry.sh owns mutations and publication. A private Git
   index keeps rejected changes out of the local worktree. A competing
   publish triggers bounded retries against the new origin state.
