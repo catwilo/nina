@@ -45,7 +45,8 @@ refresh-ips, suspend, resume, node-set, node-add and registry-set operations.
 
 Every registry mutation is routed through `lib/identity/registry.sh`. The
 registry module owns candidate changes and publication. The distribution
-module checks per-peer results and reports nodes that still need an update.
+module verifies that every active peer converges on one published revision
+and reports nodes that still need an update.
 
 ## SSH host-key trust
 

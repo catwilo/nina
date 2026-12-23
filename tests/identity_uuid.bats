@@ -5,6 +5,7 @@ load helpers
 
 setup() {
     setup_env
+    ln -s "$REPO/lib" "$BASE/lib"
 }
 
 @test "urandom UUID fallback emits a valid UUID v4" {
@@ -24,10 +25,10 @@ setup() {
     local id
     id=$(node_id)
     printf "node_id: %s\nalias: db2\n" "$id" > "$NODES_DB"
-    run "$NINA" identity show
+    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" identity show
     [ "$status" -eq 0 ]
     [[ "$output" == *"$id db2"* ]]
-    run "$NINA" identity alias "$id"
+    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" identity alias "$id"
     [ "$status" -eq 0 ]
     [[ "$output" == *"db2"* ]]
 }
