@@ -41,12 +41,11 @@ export BASE="$DATA"
 # Help — covers every tool in the suite
 # ---------------------------------------------------------------------------
 _print_help() {
-    if [ -f "$HELPTXT" ]; then
-        cat "$HELPTXT"
-    else
+    if [ ! -f "$HELPTXT" ]; then
         printf '[ERROR] readme.txt not found at %s\n' "$HELPTXT" >&2
         return 1
     fi
+    nina_help < "$HELPTXT"
 }
 
 _source_mods \

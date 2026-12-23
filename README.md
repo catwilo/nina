@@ -37,16 +37,18 @@ installation directories. Keep the repository at its current path.
 | `nina bootstrap-keys` | Distribute keys to registered peers |
 | `nina github-key [--check\|--add]` | Check or authorize this node key on GitHub |
 | `nina distribute` | Retry synchronization on active peers |
-| `nina status [--remote-only]` | Emit active nodes for machine consumption |
+| `nina status [--remote-only\|--with-id]` | Emit active nodes; optionally include the local ID |
 
 ## Device inventory
 
-`nina devices` provides list, all, add, edit, rename, remove, update-ip,
+`nina devices --help` lists all, add, edit, rename, remove, update-ip,
 refresh-ips, suspend, resume, node-set, node-add and registry-set operations.
 
 Every registry mutation is routed through `lib/identity/registry.sh`. The
-registry module owns candidate changes and publication. The distribution
-module verifies that every active peer converges on one published revision
+registry module owns candidate changes and publication. `nina` without
+arguments runs registration and SSH key coordination; `nina all` and
+`nina devices list` are removed aliases. Use `nina status` for the active
+inventory. The distribution module verifies that every active peer converges on one published revision
 and reports nodes that still need an update.
 
 ## SSH host-key trust

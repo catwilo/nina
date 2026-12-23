@@ -14,6 +14,29 @@ log() {
     fi
 }
 
+# Color section headings and commands only on a terminal; keep piped help plain.
+nina_help() {
+    if [ ! -t 1 ] || [ -n "${NO_COLOR:-}" ]; then
+        cat
+        return
+    fi
+    _help_reset="$(printf '\033[0m')"
+    _help_group=''
+    while IFS= read -r _help_line || [ -n "$_help_line" ]; do
+        case "$_help_line" in
+            INVENTARIO|IDENTIDAD) _help_group="$(printf '\033[1;35m')" ;;
+            CONFIGURACIÓN) _help_group="$(printf '\033[1;38;5;208m')" ;;
+            GESTIÓN|ACCESO) _help_group="$(printf '\033[1;34m')" ;;
+            USO\ DIARIO) _help_group="$(printf '\033[1;36m')" ;;
+        esac
+        case "$_help_line" in
+            INVENTARIO|CONFIGURACIÓN|IDENTIDAD|GESTIÓN|ACCESO|USO\ DIARIO|'  nina'*)
+                printf '%s%s%s\n' "$_help_group" "$_help_line" "$_help_reset" ;;
+            *) printf '%s\n' "$_help_line" ;;
+        esac
+    done
+}
+
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
 
 require_cmd() {

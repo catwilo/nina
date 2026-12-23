@@ -23,9 +23,13 @@ USAGE
 }
 
 nina_dispatch() {
-    _sub="${1:-all}"
+    _sub="${1:-default}"
+    if [ "$#" -gt 0 ] && [ "$_sub" = default ]; then
+        _dispatch_usage >&2
+        return 1
+    fi
     case "$_sub" in
-        self-register|ssh-setup|bootstrap-keys|distribute|status|devices|github-key|identity|all)
+        self-register|ssh-setup|bootstrap-keys|distribute|status|devices|github-key|identity|default)
             if [ "$#" -gt 0 ]; then
                 shift
             fi
@@ -33,6 +37,11 @@ nina_dispatch() {
         -h|--help) _print_help; exit 0 ;;
         *) _dispatch_usage >&2; exit 1 ;;
     esac
+
+    # Help is read-only and should not start a session or emit operation logs.
+    if [ "$_sub" = devices ]; then
+        case "${1:-}" in -h|--help|'') _devices_usage; return 0 ;; esac
+    fi
 
     # status is read-only and is invoked recursively: nya calls
     # `nina status --remote-only` to resolve targets, and nya is called
@@ -94,7 +103,7 @@ nina_dispatch() {
             esac
             ;;
         devices)        _do_devices "$@" ;;
-        all)            _do_all ;;
+        default)        _do_all ;;
     esac
 
     log OK "nina $_sub completed"

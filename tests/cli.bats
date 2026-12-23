@@ -13,7 +13,18 @@ setup() {
     run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" --help
     [ "$status" -eq 0 ]
     [[ "$output" == *"nina ssh-setup <alias>"* ]]
-    [[ "$output" == *"hostkey-accept"* ]]
+    [[ "$output" == *"IDENTIDAD"* ]]
+    [[ "$output" == *"USO DIARIO"* ]]
+    [[ "$output" == *"CONFIGURACIÓN"* ]]
+    [[ "$output" == *"GESTIÓN"* ]]
+    [[ "$output" == *"nina devices --help"* ]]
+    [[ "$output" == *"C17"* ]]
+    [[ "$output" == *"N0123456789abcdef17"* ]]
+    [[ "$output" == *"no toca claves"* ]]
+    [[ "${output##*USO DIARIO}" == *"nina status"* ]]
+    [[ "$output" != *$'\e['* ]]
+    [[ "$output" != *"nina all"* ]]
+    [[ "$output" != *"nina devices list"* ]]
 }
 
 @test "public devices help works without taking the writer lock" {
@@ -25,26 +36,20 @@ setup() {
     [[ "$output" == *"hostkey-refresh"* ]]
     [[ "$output" == *"hostkey-accept"* ]]
 }
-@test "public devices command defaults to list when no subcommand is given" {
-    _nid="$(node_id)"
-    {
-        printf 'node_id: %s\n' "$_nid"
-        printf '%s\n' \
-            'alias: db2' \
-            'user: u' \
-            'port: 22' \
-            'os: debian' \
-            'kind: laptop' \
-            'root: no' \
-            'hostkey:' \
-            'ip: 127.0.0.1' \
-            'state: active'
-    } >> "$NODES_DB"
-
+@test "devices without an action shows management help" {
     run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" devices
     [ "$status" -eq 0 ]
-    [[ "$output" == *"db2 127.0.0.1 u 22 computador debian"* ]]
-    [[ "$output" != *"can't shift"* ]]
+    [[ "$output" == *"nina devices add"* ]]
+    [[ "$output" == *"usa nina status"* ]]
+}
+
+@test "duplicate command names are rejected" {
+    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" all
+    [ "$status" -ne 0 ]
+    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" default
+    [ "$status" -ne 0 ]
+    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" devices list
+    [ "$status" -ne 0 ]
 }
 
 @test "top-level dispatcher defaults to all when no arguments are given" {

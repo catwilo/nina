@@ -2,9 +2,9 @@
 # devices.sh -- nina devices (nodes.db, tailscale-only).
 
 _do_devices() {
-    _dev_sub="${1:-list}"
+    _dev_sub="${1:---help}"
     case "$_dev_sub" in
-        list|all|add|edit|rename|remove|update-ip|refresh-ips|suspend|resume|node-set|node-add|registry-set|hostkey-refresh|hostkey-accept)
+        all|add|edit|rename|remove|update-ip|refresh-ips|suspend|resume|node-set|node-add|registry-set|hostkey-refresh|hostkey-accept)
             if [ "$#" -gt 0 ]; then
                 shift
             fi
@@ -13,7 +13,6 @@ _do_devices() {
         *) printf '[ERROR] unknown devices subcommand: %s\n' "$_dev_sub" >&2; _devices_usage >&2; exit 1 ;;
     esac
     case "$_dev_sub" in
-        list) _devices_list ;;
         all) _devices_all ;;
         node-set) _devices_node_set "$@" ;;
         node-add) _devices_node_add "$@" ;;
@@ -32,28 +31,34 @@ _do_devices() {
 }
 
 _devices_usage() {
-    cat <<'USAGE'
-Gestiona el inventario de nina. Confirma las huellas SSH por un canal independiente.
-Sin subcomando, muestra este nodo y los pares activos.
+    cat <<'USAGE' | nina_help
+Gestiona nodos. Para los activos usa nina status; para todos usa nina devices all.
 
-  nina devices hostkey-accept <alias> <huella-SHA256>   Acepta una huella confirmada
-  nina devices hostkey-refresh                          Compara huellas SSH
-  nina devices registry-set <id> <alias> [user] [port] [os] [kind] [root]
-                                                        Actualiza una identidad
-  nina devices node-add <id> <alias> <user> <port> <os> <kind> <root>
-                                                        Registra una identidad
-  nina devices node-set <alias> [user] [port] [os] [kind] [root]
-                                                        Define la identidad local
-  nina devices remove <alias> [alias...]                 Elimina registros
-  nina devices rename <anterior> <nuevo>                 Cambia un alias
-  nina devices update-ip <alias> <direccion>             Cambia una direccion
-  nina devices suspend <alias>                           Excluye el nodo del fan-out
-  nina devices resume <alias>                            Incluye el nodo otra vez
+INVENTARIO
+  nina devices all                                      Incluye nodos suspendidos
+  nina devices refresh-ips                              Actualiza direcciones desde Tailscale
+
+GESTIÓN
+  nina devices add <alias> <ip> <user> [port]            Agrega un nodo conocido
   nina devices edit <alias>                              Edita un nodo en terminal
-  nina devices add <alias> <direccion> <user> [port]     Agrega un nodo
-  nina devices refresh-ips                              Consulta Tailscale
-  nina devices all                                      Lista todos los estados
-  nina devices list                                     Lista nodos activos y el local
+  nina devices rename <anterior> <nuevo>                 Cambia un alias
+  nina devices update-ip <alias> <direccion>             Cambia una dirección
+  nina devices suspend|resume <alias>                    Excluye o incluye en la distribución
+  nina devices remove <alias> [alias...]                 Elimina registros
+
+IDENTIDAD
+  nina devices node-set <alias> [user] [port] [os] [kind] [root]
+                                                        Define este nodo
+  nina devices node-add <id> <alias> <user> <port> <os> <kind> <root>
+                                                        Registra un ID nuevo; rechaza duplicados
+  nina devices registry-set <id> <alias> [user] [port] [os] [kind] [root]
+                                                        Crea o actualiza un ID existente
+
+ACCESO
+  nina devices hostkey-refresh                          Compara huellas SSH sin aceptarlas
+  nina devices hostkey-accept <alias> <huella-SHA256>   Acepta una huella verificada
+
+Confirma las huellas SSH por un canal independiente antes de aceptarlas.
 USAGE
 }
 
