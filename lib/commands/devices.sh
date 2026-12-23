@@ -286,26 +286,32 @@ _devices_hostkey_refresh() {
 }
 
 _do_status() {
-    _status_remote_only=0
+    _status_remote_only=0 _status_with_id=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --remote-only) _status_remote_only=1; shift ;;
+            --with-id) _status_with_id=1; shift ;;
             -h|--help)
                 cat <<'USAGE'
 Emite alias, host, usuario, puerto, tipo y SO. El nodo local va primero.
 Para ver los nodos suspendidos, usa nina devices all.
 
-usage: nina status [--remote-only]
+usage: nina status [--remote-only|--with-id]
 
   nina status --remote-only   Lista solo pares activos
   nina status                 Lista el nodo local y los pares activos
+  nina status --with-id       Agrega node_id=<ID> a la fila local
 USAGE
                 return 0 ;;
             *) printf '[ERROR] nina status: unknown argument: %s\n' "$1" >&2; return 2 ;;
         esac
     done
+    if [ "$_status_remote_only" -eq 1 ] && [ "$_status_with_id" -eq 1 ]; then
+        printf '[ERROR] --with-id requires the local row\n' >&2
+        return 2
+    fi
     if [ "$_status_remote_only" -eq 0 ]; then
-        _devices_list 0
+        _devices_list 0 "$_status_with_id"
     else
         _devices_list 1
     fi

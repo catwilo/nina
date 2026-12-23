@@ -12,7 +12,8 @@ on each registry update. Read it with
 when the requested letter is free. An existing node can be assigned with
 `nina identity letter set <alias> <letter>`; the same registry update fills
 letters for every other node.
-Use `nina identity show` to print the local ID and alias for clients.
+Use `nina status --with-id` for one snapshot containing the local ID, alias,
+and active peers. `nina identity show` prints only the local ID and alias.
 Use `nina identity alias <id>` to resolve a registered node ID.
 
 

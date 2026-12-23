@@ -329,3 +329,26 @@ _seed_foreign_alias() {
     [ "$(blockdb_aliases "$NODES_DB" | sort)" = $'first\nsecond' ]
     [ -z "$(git -C "$REGISTRY_DIR" status --porcelain)" ]
 }
+
+@test "status --with-id includes the verified local ID without changing peers" {
+    _seed_self tx2 10.0.0.2
+    _seed_node db1 10.0.0.3 active
+    local expected
+    expected="$(node_id)"
+    NINA_STATUS_TRANSPORT=1 run _do_status --with-id
+    [ "$status" -eq 0 ]
+    [ "${#lines[@]}" -eq 2 ]
+    [[ "${lines[0]}" == tx2*" node_id=$expected" ]]
+    [[ "${lines[1]}" == db1* ]]
+    [[ "${lines[1]}" != *node_id=* ]]
+
+    run _do_status
+    [ "$status" -eq 0 ]
+    [[ "${lines[0]}" != *node_id=* ]]
+}
+
+@test "status rejects an ID request without a local row" {
+    run _do_status --remote-only --with-id
+    [ "$status" -eq 2 ]
+    [[ "$output" == *'--with-id requires the local row'* ]]
+}

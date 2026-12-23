@@ -10,9 +10,10 @@ _devices_require_db() {
 }
 
 _inventory_rows() {
-    _inventory_mode="$1" _inventory_local="$2"
+    _inventory_mode="$1" _inventory_local="$2" _inventory_local_id="${3:-}"
     awk -v mode="$_inventory_mode" -v local_alias="$_inventory_local" \
-        -v transport="${NINA_STATUS_TRANSPORT:-0}" '
+        -v transport="${NINA_STATUS_TRANSPORT:-0}" \
+        -v local_id="$_inventory_local_id" '
         BEGIN { RS = ""; FS = "\n" }
         function optional(value) { return value == "" ? "-" : value }
         {
@@ -48,6 +49,7 @@ _inventory_rows() {
             if (mode == "all") exit
             if (mode == "status") {
                 if (!length(local_row)) exit 3
+                if (length(local_id)) local_row=local_row " node_id=" local_id
                 print local_row
             }
             for (i=1; i<=count; i++) print peers[i]
@@ -57,14 +59,19 @@ _inventory_rows() {
 
 _devices_list() {
     _devices_require_db || return 1
-    _inventory_me="$(node_alias)" || return 1
+    _inventory_id=""
+    if [ "${2:-0}" = "1" ]; then
+        _inventory_id="$(node_id)" || return 1
+        [ -n "$_inventory_id" ] || return 1
+    fi
+    _inventory_me="$(node_alias "$_inventory_id")" || return 1
     if [ "${1:-0}" = "1" ]; then
         _inventory_rows peers "$_inventory_me"
     elif [ -z "$_inventory_me" ]; then
         printf '[ERROR] local node not registered -- run: nina self-register\n' >&2
         return 1
     else
-        _inventory_rows status "$_inventory_me" || {
+        _inventory_rows status "$_inventory_me" "$_inventory_id" || {
             _inventory_rc=$?
             if [ "$_inventory_rc" -eq 3 ]; then
                 printf '[ERROR] local node %s absent from %s\n' "$_inventory_me" "$NODES_DB" >&2

@@ -327,7 +327,7 @@ detect_kind() {
 
 node_alias() {
     _identity_registry_warn_once
-    _nid="$(node_id)"
+    _nid="${1:-$(node_id)}"
     if [ -f "$NODES_DB" ]; then
         _blk="$(blockdb_get "$NODES_DB" node_id "$_nid")"
         if [ -n "$_blk" ]; then
