@@ -20,7 +20,7 @@ consumes the active peer inventory for remote operations.
   publish triggers bounded retries against the new origin state.
 - lib/connection/registry_distribution.sh compares Nya's worker results
   to the same active inventory used to launch the run. Every peer must
-  settle on the same published revision, and origin is checked again. Unreachable and
+  settle through sync-core on the same published revision, and origin is checked again. Unreachable and
   missing peers remain pending for nina distribute.
 - lib/connection owns SSH keys, host fingerprint discovery and peer setup.
 - lib/commands maps CLI operations to the owning modules.

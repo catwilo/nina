@@ -3,6 +3,7 @@ load helpers
 
 setup() {
     setup_env
+    export SYNC_CORE_DIR="$BATS_TEST_DIRNAME/../../sync-core"
     . "$LIB_NINA/connection/registry_distribution.sh"
     _seed_node alpha 192.0.2.1 active
     _seed_node beta 192.0.2.2 active

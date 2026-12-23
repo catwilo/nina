@@ -57,7 +57,6 @@ nina_dispatch() {
         bootstrap-keys) _do_bootstrap_keys ;;
         distribute)
             [ "$#" -eq 0 ] || { _dispatch_usage >&2; return 2; }
-            _registry_sync_local "$(dirname "$NODES_DB")" || return $?
             _distribute_registry || return $?
             ;;
         github-key)     _do_github_key "$@" ;;

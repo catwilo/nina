@@ -3,10 +3,12 @@
 
 _distribute_registry() {
     _dr_dir="$(dirname "$NODES_DB")"
-    _registry_sync_local "$_dr_dir" || return 1
-    _dr_revision="$(git -C "$_dr_dir" rev-parse HEAD)" || return 1
+    _dr_core="${SYNC_CORE_DIR:-${UNIX_TOOLKIT_TOOLS:-${TOOLS_DIR:-$HOME/unix-toolkit-tools}}/sync-core}/lib-sync-core/sync.sh"
+    [ -r "$_dr_core" ] || { log WARN "sync-core required: $_dr_core"; return 1; }
+    _dr_revision="$(bash -c '. "$1"; err(){ printf "%s\n" "$*" >&2; }; pin=$(sc_main_revision "$2") && sc_settle_pinned "$2" main "$pin"' _ "$_dr_core" "$_dr_dir")" || return 1
     _dr_targets="$(NINA_STATUS_TRANSPORT=1 _devices_list 1)" || return 1
     if [ -z "$_dr_targets" ]; then
+        bash -c '. "$1"; err(){ printf "%s\n" "$*" >&2; }; sc_check_branches "$2" "$3"' _ "$_dr_core" "$_dr_dir" "$_dr_revision" || return 1
         log INFO "no active peers for registry distribution"
         return 0
     fi
@@ -14,17 +16,15 @@ _distribute_registry() {
         log WARN "registry distribution requires nya and python3"
         return 1
     }
+    _dr_worker="$(bash -c '. "$1"; declare -f sc_settle sc_settle_pinned' _ "$_dr_core")" || return 1
+    _dr_worker="$_dr_worker
+        repo=\"\$HOME/.nina-registry\"
+        [ \"\$(git -C \"\$repo\" for-each-ref --format='%(refname:short)' refs/heads)\" = main ] &&
+        GIT_TERMINAL_PROMPT=0 sc_settle_pinned \"\$repo\" main '$_dr_revision'"
+    _dr_command="$(python3 -c 'import shlex,sys; print(shlex.join(["bash", "-c", sys.argv[1]]))' "$_dr_worker")" || return 1
     _dr_rc=0
     _dr_json="$(NINA_NYA_TARGETS="$_dr_targets" NYA_SOURCE_CMD='printenv NINA_NYA_TARGETS' \
-        NYA_BUILTIN_GROUPS=1 nya -m json @all \
-        "cd \"\$HOME/.nina-registry\" &&
-        [ \"\$(git branch --show-current)\" = main ] &&
-        [ -z \"\$(git status --porcelain)\" ] &&
-        GIT_TERMINAL_PROMPT=0 git fetch origin main &&
-        [ \"\$(git rev-parse FETCH_HEAD)\" = '$_dr_revision' ] &&
-        git merge --ff-only --no-overwrite-ignore FETCH_HEAD &&
-        [ \"\$(git rev-parse HEAD)\" = '$_dr_revision' ] &&
-        [ -z \"\$(git status --porcelain)\" ]" </dev/null)" || _dr_rc=$?
+        NYA_BUILTIN_GROUPS=1 nya -m json @all "$_dr_command" </dev/null)" || _dr_rc=$?
 
     if _dr_pending="$(printf '%s' "$_dr_json" | python3 -c '
 import json
@@ -45,8 +45,8 @@ print(" ".join(sorted(alias for alias in expected if workers.get(alias) != 0)))
         if [ -n "$_dr_pending" ]; then
             log WARN "registry pending on: $_dr_pending"
         elif [ "$_dr_rc" -eq 0 ]; then
-            _dr_origin="$(git -C "$_dr_dir" ls-remote --exit-code origin refs/heads/main)" || return 1
-            [ "$(printf '%s\n' "$_dr_origin" | cut -f1)" = "$_dr_revision" ] &&
+            _dr_origin="$(bash -c '. "$1"; err(){ printf "%s\n" "$*" >&2; }; sc_main_revision "$2"' _ "$_dr_core" "$_dr_dir")" || return 1
+            [ "$_dr_origin" = "$_dr_revision" ] &&
                 [ "$(git -C "$_dr_dir" rev-parse HEAD)" = "$_dr_revision" ] &&
                 [ -z "$(git -C "$_dr_dir" status --porcelain)" ] || {
                 log WARN "registry changed during distribution; retry nina distribute"
