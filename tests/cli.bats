@@ -12,14 +12,14 @@ setup() {
 @test "public executable loads central modules and displays top-level help" {
     run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" --help
     [ "$status" -eq 0 ]
-    [[ "$output" == *"nina ssh-setup <alias>"* ]]
-    [[ "$output" == *"IDENTIDAD"* ]]
+    [[ "$output" == *"nina ssh-setup [alias]"* ]]
     [[ "$output" == *"USO DIARIO"* ]]
     [[ "$output" == *"CONFIGURACIÓN"* ]]
     [[ "$output" == *"GESTIÓN"* ]]
     [[ "$output" == *"nina devices --help"* ]]
-    [[ "$output" == *"C17"* ]]
-    [[ "$output" == *"N0123456789abcdef17"* ]]
+    [[ "$output" != *"nina identity letter"* ]]
+    [[ "$output" != *"nina identity prefix"* ]]
+    [[ "$output" != *"nina identity show"* ]]
     [[ "$output" == *"no toca claves"* ]]
     [[ "${output##*USO DIARIO}" == *"nina status"* ]]
     [[ "$output" != *$'\e['* ]]
@@ -49,6 +49,32 @@ setup() {
     run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" default
     [ "$status" -ne 0 ]
     run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" devices list
+    [ "$status" -ne 0 ]
+}
+
+@test "ssh-setup without alias handles all peers; alias targets one peer" {
+    . "$LIB_NINA/core/dispatch.sh"
+    _dispatch_lock_wrap() { return 0; }
+    ssh_key_bootstrap() { printf 'all-peers\n'; }
+    _do_ssh_setup() { printf 'peer:%s\n' "$1"; }
+
+    run nina_dispatch ssh-setup
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'all-peers'* ]]
+    run nina_dispatch ssh-setup db2
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'peer:db2'* ]]
+    run nina_dispatch ssh-setup db2 tx2
+    [ "$status" -eq 2 ]
+}
+
+@test "identity show is replaced by status --with-id" {
+    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" identity show
+    [ "$status" -ne 0 ]
+}
+
+@test "bootstrap-keys is no longer a public command" {
+    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" bootstrap-keys
     [ "$status" -ne 0 ]
 }
 

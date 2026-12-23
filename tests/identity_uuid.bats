@@ -21,13 +21,13 @@ setup() {
     [ "$_uuid_first" != "$_uuid_second" ]
 }
 
-@test "identity show and alias expose the registered Nina identity" {
+@test "status exposes local ID while identity alias resolves registered IDs" {
     local id
     id=$(node_id)
     printf "node_id: %s\nalias: db2\n" "$id" > "$NODES_DB"
-    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" identity show
+    run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" status --with-id
     [ "$status" -eq 0 ]
-    [[ "$output" == *"$id db2"* ]]
+    [[ "$output" == *"db2 "*" node_id=$id"* ]]
     run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" identity alias "$id"
     [ "$status" -eq 0 ]
     [[ "$output" == *"db2"* ]]

@@ -4,8 +4,7 @@
 # Usage:
 #   nina
 #   nina self-register
-#   nina ssh-setup <alias>
-#   nina bootstrap-keys
+#   nina ssh-setup [alias]
 #   nina status [--remote-only]
 #   nina devices <subcommand> [arguments]
 #

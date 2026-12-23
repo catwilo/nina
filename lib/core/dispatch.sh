@@ -29,7 +29,7 @@ nina_dispatch() {
         return 1
     fi
     case "$_sub" in
-        self-register|ssh-setup|bootstrap-keys|distribute|status|devices|github-key|identity|default)
+        self-register|ssh-setup|distribute|status|devices|github-key|identity|default)
             if [ "$#" -gt 0 ]; then
                 shift
             fi
@@ -58,12 +58,19 @@ nina_dispatch() {
             ;;
         *) _dispatch_lock_wrap ;;
     esac
-    log INFO "nina $_sub starting (base=$BASE)"
+    _display_sub="$_sub"
+    [ "$_sub" = default ] && _display_sub=""
+    log INFO "nina${_display_sub:+ $_display_sub} starting (base=$BASE)"
 
     case "$_sub" in
         self-register)  _do_self_register ;;
-        ssh-setup)      _do_ssh_setup "$@" ;;
-        bootstrap-keys) _do_bootstrap_keys ;;
+        ssh-setup)
+            case "$#" in
+                0) ssh_key_bootstrap ;;
+                1) _do_ssh_setup "$1" ;;
+                *) printf 'usage: nina ssh-setup [alias]\n' >&2; return 2 ;;
+            esac
+            ;;
         distribute)
             [ "$#" -eq 0 ] || { _dispatch_usage >&2; return 2; }
             _distribute_registry || return $?
@@ -72,12 +79,6 @@ nina_dispatch() {
         status)         _do_status "$@" ;;
         identity)
             case "${1:-}" in
-                show)
-                    [ "$#" -eq 1 ] || { printf "usage: nina identity show\n" >&2; return 2; }
-                    _identity_id=$(node_id) || return 1
-                    _identity_alias=$(node_alias) || return 1
-                    [ -n "$_identity_id" ] && [ -n "$_identity_alias" ] || { printf "[ERROR] Nina identity is not registered\n" >&2; return 1; }
-                    printf "%s %s\n" "$_identity_id" "$_identity_alias" ;;
                 alias)
                     [ "$#" -eq 2 ] || { printf "usage: nina identity alias <node-id>\n" >&2; return 2; }
                     _identity_block=$(blockdb_get "$NODES_DB" node_id "$2")
@@ -106,5 +107,5 @@ nina_dispatch() {
         default)        _do_all ;;
     esac
 
-    log OK "nina $_sub completed"
+    log OK "nina${_display_sub:+ $_display_sub} completed"
 }

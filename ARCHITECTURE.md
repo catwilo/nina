@@ -15,7 +15,6 @@ consumes the active peer inventory for remote operations.
   keeps six fields. The transport snapshot adds role and host fingerprint.
 - `nina status --with-id` appends `node_id=<ID>` to the local row so a
   consumer can read identity and transport targets in one snapshot.
-- `nina identity show` exposes the local node ID and alias to clients.
 - `nina identity alias <id>` resolves registered owners for lock reports.
 - lib/identity/registry.sh owns mutations and publication. A private Git
   index keeps rejected changes out of the local worktree. A competing

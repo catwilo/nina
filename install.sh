@@ -192,14 +192,14 @@ esac
 # Local key management is always available; peer distribution needs nya.
 # ---------------------------------------------------------------------------
 if [ -x "$BINDIR/nina" ]; then
-    if NINA_BASE="$DATADIR" "$BINDIR/nina" bootstrap-keys; then
+    if NINA_BASE="$DATADIR" "$BINDIR/nina" ssh-setup; then
         if has nya; then
             log OK "SSH peer-key bootstrap completed"
         else
             log INFO "local SSH key checked; peer distribution skipped because nya is unavailable"
         fi
     else
-        log WARN "SSH key bootstrap failed -- run: nina bootstrap-keys"
+        log WARN "SSH key bootstrap failed -- run: nina ssh-setup"
     fi
 else
     log WARN "nina executable missing -- SSH key bootstrap skipped"

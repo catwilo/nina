@@ -5,15 +5,17 @@ SSH key distribution. Remote execution and file transfer are handled by
 [nya](https://github.com/catwilo/nya).
 
 Nina assigns a stable task-ID prefix as part of node registration and exposes
-it to clients with `nina identity prefix`. It also reserves the first
-available letter A-Z for every registered node, including suspended nodes,
-on each registry update. Read it with
-`nina identity letter`, or change it with `nina identity letter set A`
-when the requested letter is free. An existing node can be assigned with
-`nina identity letter set <alias> <letter>`; the same registry update fills
-letters for every other node.
+it to Miko through `nina identity prefix`. Miko uses the stable short
+letter from `nina identity letter` for new task IDs: letter `C` produces IDs
+such as `C17`. The older `N` prefix identifies legacy task IDs such as
+`N0123456789abcdef17` when running `miko renumber local`; it is not needed
+for normal task creation. Nina assigns letters automatically across registered
+nodes. `nina identity letter set [alias] A-Z` is only for a manual correction
+when the requested letter is free. These integration commands remain available
+but are omitted from the everyday help.
+
 Use `nina status --with-id` for one snapshot containing the local ID, alias,
-and active peers. `nina identity show` prints only the local ID and alias.
+and active peers.
 Use `nina identity alias <id>` to resolve a registered node ID.
 
 
@@ -33,8 +35,7 @@ installation directories. Keep the repository at its current path.
 |---|---|
 | `nina` | Run the full pipeline |
 | `nina self-register` | Register or update this node identity |
-| `nina ssh-setup <alias>` | Install and verify a key on one peer |
-| `nina bootstrap-keys` | Distribute keys to registered peers |
+| `nina ssh-setup [alias]` | Without an alias, coordinate keys with all active peers; with an alias, configure only that peer |
 | `nina github-key [--check\|--add]` | Check or authorize this node key on GitHub |
 | `nina distribute` | Retry synchronization on active peers |
 | `nina status [--remote-only\|--with-id]` | Emit active nodes; optionally include the local ID |

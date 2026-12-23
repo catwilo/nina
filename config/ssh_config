@@ -6,7 +6,7 @@
 # UserKnownHostsFile with known host fingerprints.
 #
 # This file is passed to ssh with -F when nina itself opens a connection
-# (bootstrap-keys, registry propagation). Interactive and transfer sessions
+# (ssh-setup, registry propagation). Interactive and transfer sessions
 # now live in `nya`; nya manages its own ssh options and does not consume
 # this file.
 
