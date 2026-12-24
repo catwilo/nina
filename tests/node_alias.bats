@@ -141,3 +141,21 @@ DB
     [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias db2)" short_prefix)" = B ]
     [ "$(blockdb_field "$(blockdb_get "$NODES_DB" alias tx2)" short_prefix)" = D ]
 }
+@test "unknown remote ID never resolves to the local cached alias" {
+    printf 'tx2|u|8022|android|phone|no\n' > "$NODE_CONFIG"
+    [ -z "$(node_alias unknown)" ]
+    [ "$(node_alias "$(node_id)")" = tx2 ]
+}
+
+@test "self-registration failure prevents full SSH setup" {
+    . "$LIB_NINA/identity/self_register.sh"
+    . "$LIB_NINA/commands/discovery.sh"
+    _registry_sync_local() { return 0; }
+    printf 'tx2|u|8022|android|phone|no\n' > "$NODE_CONFIG"
+    detect_tailscale_ip() { printf '100.64.0.2\n'; }
+    node_alias_set() { return 1; }
+    ssh_key_bootstrap() { printf 'unexpected SSH setup\n'; }
+    run _do_all
+    [ "$status" -ne 0 ]
+    [[ "$output" != *"unexpected SSH setup"* ]]
+}

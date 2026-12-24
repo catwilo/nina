@@ -185,15 +185,24 @@ _gen_uuid() {
 
 # _machine_seed -- return the raw seed string, creating the portable one if needed.
 _machine_seed() {
-    if [ -r /etc/machine-id ]; then
+    if [ -s /etc/machine-id ] && [ -r /etc/machine-id ]; then
         cat /etc/machine-id
-        return 0
+        return $?
     fi
     if [ ! -s "$MACHINE_SEED" ]; then
         _ms_dir="$(dirname "$MACHINE_SEED")"
-        mkdir -p "$_ms_dir" 2>/dev/null || true
-        _gen_uuid > "$MACHINE_SEED" 2>/dev/null || true
-        chmod 600 "$MACHINE_SEED" 2>/dev/null || true
+        mkdir -p "$_ms_dir" || return 1
+        _ms_seed="$(_gen_uuid)" || return 1
+        [ -n "$_ms_seed" ] || return 1
+        _ms_tmp="$(mktemp "$_ms_dir/machine-seed.XXXXXX")" || return 1
+        if ! printf '%s\n' "$_ms_seed" > "$_ms_tmp"; then
+            rm -f "$_ms_tmp"
+            return 1
+        fi
+        if ! ln "$_ms_tmp" "$MACHINE_SEED"; then
+            [ -s "$MACHINE_SEED" ] || { rm -f "$_ms_tmp"; return 1; }
+        fi
+        rm -f "$_ms_tmp"
     fi
     cat "$MACHINE_SEED" 2>/dev/null
 }
@@ -297,7 +306,13 @@ is_local_ip() {
 
 # node_id -- the canonical 16-hex identifier for this device.
 node_id() {
-    _machine_seed | _sha256 | cut -c1-16
+    _id_seed="$(_machine_seed && printf .)" || return 1
+    _id_seed="${_id_seed%.}"
+    [ -n "$_id_seed" ] || return 1
+    _id_digest="$(printf '%s' "$_id_seed" | _sha256)" || return 1
+    case "$_id_digest" in *[!0-9a-f]*|'') return 1 ;; esac
+    [ "${#_id_digest}" -ge 16 ] || return 1
+    printf '%s\n' "$_id_digest" | cut -c1-16
 }
 
 # detect_os -- best-effort OS slug for this node.
@@ -327,7 +342,8 @@ detect_kind() {
 
 node_alias() {
     _identity_registry_warn_once
-    _nid="${1:-$(node_id)}"
+    _nid="${1:-}"
+    [ -n "$_nid" ] || _nid="$(node_id)" || return 1
     if [ -f "$NODES_DB" ]; then
         _blk="$(blockdb_get "$NODES_DB" node_id "$_nid")"
         if [ -n "$_blk" ]; then
@@ -339,6 +355,7 @@ node_alias() {
     # (drift, fresh clone, no network). Fall back to the local cache
     # written by node_alias_set(), which is the node own copy of
     # alias/user/port (see NODE_CONFIG comment above).
+    [ "$_nid" = "$(node_id)" ] || return 0
     _ncl="$(_node_config_load)"
     [ -n "$_ncl" ] || return 0
     printf '%s\n' "${_ncl%%|*}"
@@ -347,7 +364,7 @@ node_alias() {
 # node_registry_row -- full registry row for this node, or empty.
 node_registry_row() {
     _identity_registry_warn_once
-    _nid="$(node_id)"
+    _nid="$(node_id)" || return 1
     [ -f "$NODES_DB" ] || return 0
     blockdb_get "$NODES_DB" node_id "$_nid"
 }

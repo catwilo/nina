@@ -29,6 +29,8 @@ consumes the active peer inventory for remote operations.
   and upsert for create-or-update by node ID. Duplicate checks run on the
   transaction candidate; omitted upsert fields preserve existing metadata.
   Registration replaces an alias-only placeholder in the same transaction.
+  Local identity setup fails if the seed cannot be read or persisted, and
+  self-registration must succeed before the full SSH setup proceeds.
 
 Publication and peer synchronization have separate outcomes. A successful
 push survives a failed peer update. Read-only commands bypass the writer

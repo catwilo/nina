@@ -5,7 +5,7 @@
 
 _self_register() {
     [ -z "${_SELF_REGISTER_DONE:-}" ] || return 0
-    _registry_sync_local "$(dirname "$NODES_DB")" || log WARN "registry sync failed; stale registry state will not be published"
+    _registry_sync_local "$(dirname "$NODES_DB")" || { log WARN "registry sync failed; cannot self-register"; return 1; }
 
     _self_alias=""
     _self_user=""
@@ -14,7 +14,7 @@ _self_register() {
     _self_kind=""
     _self_root=""
     if command -v node_registry_row >/dev/null 2>&1; then
-        _self_row="$(node_registry_row 2>/dev/null)"
+        _self_row="$(node_registry_row)" || return 1
         if [ -n "$_self_row" ]; then
             _self_alias="$(blockdb_field "$_self_row" alias)"
             _self_user="$(blockdb_field "$_self_row" user)"
@@ -46,8 +46,7 @@ _self_register() {
             else
                 log WARN "no canonical identity -- run: nina devices set-local <name>"
             fi
-            _SELF_REGISTER_DONE=1
-            return 0
+            return 1
         fi
     fi
 
@@ -60,14 +59,11 @@ _self_register() {
     _self_tailscale_ip="$(detect_tailscale_ip 2>/dev/null || true)"
     if [ -z "$_self_tailscale_ip" ]; then
         log WARN "tailscale unavailable -- cannot self-register without a canonical IP"
-        _SELF_REGISTER_DONE=1
-        return 0
+        return 1
     fi
 
 
-    if command -v node_alias_set >/dev/null 2>&1; then
-        node_alias_set "$_self_alias" "$_self_user" "$_self_port" "$_self_os" "$_self_kind" "$_self_root" "$_self_tailscale_ip" || \
-            log WARN "node_alias_set failed -- nodes.db not updated"
-    fi
+    node_alias_set "$_self_alias" "$_self_user" "$_self_port" "$_self_os" "$_self_kind" "$_self_root" "$_self_tailscale_ip" || \
+        { log WARN "node_alias_set failed -- nodes.db not updated"; return 1; }
     _SELF_REGISTER_DONE=1
 }

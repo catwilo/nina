@@ -32,3 +32,11 @@ setup() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"db2"* ]]
 }
+@test "node_id rejects missing seed and preserves exact seed bytes" {
+    _machine_seed() { return 1; }
+    run node_id
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+    _machine_seed() { printf seed; }
+    [ "$(node_id)" = "$(printf seed | sha256sum | cut -c1-16)" ]
+}
