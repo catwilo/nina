@@ -24,7 +24,9 @@ consumes the active peer inventory for remote operations.
   settle through sync-core on the same published revision, and origin is checked again. Unreachable and
   missing peers remain pending for nina distribute.
 - lib/connection owns SSH keys, host fingerprint discovery and peer setup.
-- lib/commands maps CLI operations to the owning modules.
+- lib/commands maps CLI operations to the owning modules. Device identity
+  actions use set-local for this node, create for create-only registration,
+  and upsert for create-or-update by node ID.
 
 Publication and peer synchronization have separate outcomes. A successful
 push survives a failed peer update. Read-only commands bypass the writer

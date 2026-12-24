@@ -35,7 +35,26 @@ setup() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"hostkey-refresh"* ]]
     [[ "$output" == *"hostkey-accept"* ]]
+    [[ "$output" == *"nina devices set-local"* ]]
+    [[ "$output" == *"nina devices create"* ]]
+    [[ "$output" == *"nina devices upsert"* ]]
 }
+@test "renamed identity device actions dispatch" {
+    for action in set-local create upsert; do
+        run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" devices "$action"
+        [ "$status" -ne 0 ]
+        [[ "$output" == *"usage: nina devices $action"* ]]
+    done
+}
+
+@test "obsolete device identity names are rejected" {
+    for old in node-set node-add registry-set; do
+        run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" devices "$old"
+        [ "$status" -ne 0 ]
+        [[ "$output" == *"unknown devices subcommand"* ]]
+    done
+}
+
 @test "devices without an action shows management help" {
     run env NINA_BASE="$BASE" NODES_DB="$NODES_DB" "$NINA" devices
     [ "$status" -eq 0 ]

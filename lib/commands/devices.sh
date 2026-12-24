@@ -4,7 +4,7 @@
 _do_devices() {
     _dev_sub="${1:---help}"
     case "$_dev_sub" in
-        all|add|edit|rename|remove|update-ip|refresh-ips|suspend|resume|node-set|node-add|registry-set|hostkey-refresh|hostkey-accept)
+        all|add|edit|rename|remove|update-ip|refresh-ips|suspend|resume|set-local|create|upsert|hostkey-refresh|hostkey-accept)
             if [ "$#" -gt 0 ]; then
                 shift
             fi
@@ -14,9 +14,9 @@ _do_devices() {
     esac
     case "$_dev_sub" in
         all) _devices_all ;;
-        node-set) _devices_node_set "$@" ;;
-        node-add) _devices_node_add "$@" ;;
-        registry-set) _devices_registry_set "$@" ;;
+        set-local) _devices_set_local "$@" ;;
+        create) _devices_create "$@" ;;
+        upsert) _devices_upsert "$@" ;;
         add) _devices_add "$@" ;;
         edit) _devices_edit "$@" ;;
         rename) _devices_rename "$@" ;;
@@ -47,11 +47,11 @@ GESTIÓN
   nina devices remove <alias> [alias...]                 Elimina registros
 
 IDENTIDAD
-  nina devices node-set <alias> [user] [port] [os] [kind] [root]
+  nina devices set-local <alias> [user] [port] [os] [kind] [root]
                                                         Define este nodo
-  nina devices node-add <id> <alias> <user> <port> <os> <kind> <root>
+  nina devices create <id> <alias> <user> <port> <os> <kind> <root>
                                                         Registra un ID nuevo; rechaza duplicados
-  nina devices registry-set <id> <alias> [user] [port] [os] [kind] [root]
+  nina devices upsert <id> <alias> [user] [port] [os] [kind] [root]
                                                         Crea o actualiza un ID existente
 
 ACCESO
@@ -200,8 +200,8 @@ _devices_set_state() {
     log OK "$_ss_alias: $_ss_state"
 }
 
-_devices_node_set() {
-    [ $# -ge 1 ] || { printf 'usage: nina devices node-set <alias> [user] [port] [os] [kind] [root]\n' >&2; exit 1; }
+_devices_set_local() {
+    [ $# -ge 1 ] || { printf 'usage: nina devices set-local <alias> [user] [port] [os] [kind] [root]\n' >&2; exit 1; }
     _alias="$1"
     _user="${2:-u}"
     _port="${3:-8022}"
@@ -216,8 +216,8 @@ _devices_node_set() {
     fi
 }
 
-_devices_node_add() {
-    [ $# -ge 7 ] || { printf 'usage: nina devices node-add <node-id> <alias> <user> <port> <os> <kind> <root>\n' >&2; exit 1; }
+_devices_create() {
+    [ $# -ge 7 ] || { printf 'usage: nina devices create <node-id> <alias> <user> <port> <os> <kind> <root>\n' >&2; exit 1; }
     _nid="$1"; _alias="$2"; _user="$3"; _port="$4"; _os="$5"; _kind="$6"; _root="$7"
     if [ -f "$NODES_DB" ] && [ -n "$(blockdb_get "$NODES_DB" node_id "$_nid")" ]; then
         log ERROR "node-id '$_nid' already registered"; exit 1
@@ -230,8 +230,8 @@ _devices_node_add() {
     fi
 }
 
-_devices_registry_set() {
-    [ $# -ge 2 ] || { printf 'usage: nina devices registry-set <node-id> <alias> [user] [port] [os] [kind] [root]\n' >&2; exit 1; }
+_devices_upsert() {
+    [ $# -ge 2 ] || { printf 'usage: nina devices upsert <node-id> <alias> [user] [port] [os] [kind] [root]\n' >&2; exit 1; }
     _nid="$1"; _alias="$2"; _user="${3:-u}"; _port="${4:-8022}"; _os="${5:-linux}"; _kind="${6:-laptop}"; _root="${7:-no}"
     if _registry_write "$_nid" "$_alias" "$_user" "$_port" "$_os" "$_kind" "$_root"; then
         log OK "registry updated: $_alias ($_nid)"

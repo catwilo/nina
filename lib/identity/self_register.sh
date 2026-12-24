@@ -40,9 +40,9 @@ _self_register() {
         fi
         if [ -z "$_self_alias" ]; then
             if [ "$_self_prompt_rc" -eq 1 ] && [ ! -t 1 ]; then
-                log WARN "no canonical identity -- non-interactive context, run: nina devices node-set <name>"
+                log WARN "no canonical identity -- non-interactive context, run: nina devices set-local <name>"
             else
-                log WARN "no canonical identity -- run: nina devices node-set <name>"
+                log WARN "no canonical identity -- run: nina devices set-local <name>"
             fi
             _SELF_REGISTER_DONE=1
             return 0

@@ -42,8 +42,10 @@ installation directories. Keep the repository at its current path.
 
 ## Device inventory
 
-`nina devices --help` lists all, add, edit, rename, remove, update-ip,
-refresh-ips, suspend, resume, node-set, node-add and registry-set operations.
+`nina devices --help` lists inventory, connection and identity actions.
+Identity actions use familiar names: `set-local` configures this node; `create`
+registers a new ID and rejects duplicates; `upsert` creates or updates the given
+ID.
 
 Every registry mutation is routed through `lib/identity/registry.sh`. The
 registry module owns candidate changes and publication. `nina` without
