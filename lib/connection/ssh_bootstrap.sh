@@ -20,26 +20,14 @@ _sb_clean_pubkey() {
 
 ssh_key_bootstrap() {
     nina_ensure_local_key || return $?
-    _key="$NINA_SSH_PRIVATE_KEY"
     _pub="$NINA_SSH_PUBLIC_KEY"
 
     _db="$NODES_DB"
     [ -f "$_db" ] && [ -s "$_db" ] || { log INFO "no peers registered"; return 0; }
-    has_cmd nya || { log INFO "nya unavailable"; return 0; }
+    has_cmd nya || { log WARN "nya unavailable"; return 1; }
 
-    _pubdata="$(cat "$_pub")"
     _my_alias="$(node_alias 2>/dev/null || true)"
-    _aliases="$(awk '
-        BEGIN { RS=""; FS="\n" }
-        {
-            for (i = 1; i <= NF; i++) {
-                colon = index($i, ":")
-                if (colon == 0) continue
-                fk = substr($i, 1, colon - 1)
-                if (fk == "alias") { print substr($i, colon + 2); break }
-            }
-        }
-    ' "$_db")"
+    _aliases="$(blockdb_aliases "$_db")"
 
     # Fan-out paralelo por peer: cada worker maneja un nodo (probe TCP,
     # append del pubkey local, fetch del pubkey remoto) y escribe un
@@ -47,12 +35,13 @@ ssh_key_bootstrap() {
     # orden estable. El append al authorized_keys LOCAL se hace en el
     # padre (despues del wait) porque workers concurrentes competirian
     # por el mismo archivo sin lock.
-    _sig_dir="$(mktemp -d "${TMPDIR:-/tmp}/nina-bootstrap.XXXXXX")"
+    _sig_dir="$(mktemp -d "${TMPDIR:-/tmp}/nina-bootstrap.XXXXXX")" || return 1
     _remote_pubs_dir="$_sig_dir/pubs"
     mkdir -p "$_remote_pubs_dir"
     printf '%s\n' "$_aliases" > "$_sig_dir/aliases"
 
     _pids=""
+    _sb_failed=0
     while IFS= read -r _ka; do
         [ -n "$_ka" ] || continue
         [ "$_ka" = "$_my_alias" ] && continue
@@ -62,7 +51,7 @@ ssh_key_bootstrap() {
         [ "$_ka_st" = "active" ] || continue
         _ka_ip="$(blockdb_field "$_ka_blk" ip 2>/dev/null || true)"
         _ka_port="$(blockdb_field "$_ka_blk" port 2>/dev/null || true)"
-        [ -n "$_ka_port" ] || _ka_port=22
+        [ -n "$_ka_port" ] || _ka_port=8022
         _ka_user="$(blockdb_field "$_ka_blk" user 2>/dev/null || true)"
         [ -n "$_ka_user" ] || _ka_user=u
         _rc_file="$_sig_dir/$_ka.rc"
@@ -73,7 +62,7 @@ ssh_key_bootstrap() {
                 printf 'unreachable\t%s\t%s\t%s\t%s\n' "$_ka" "$_ka_ip" "$_ka_port" "$_ka_user" > "$_rc_file"
                 exit 0
             fi
-            if nya "$_ka" "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && grep -qxF '$_pubdata' ~/.ssh/authorized_keys || printf '%s\n' '$_pubdata' >> ~/.ssh/authorized_keys" </dev/null >/dev/null 2>&1; then
+            if nya --stdin "$_ka" 'IFS= read -r key && mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && { grep -qxF "$key" ~/.ssh/authorized_keys || printf "%s\n" "$key" >> ~/.ssh/authorized_keys; }' <"$_pub" >/dev/null 2>&1; then
                 _remote_pub="$(nya "$_ka" 'cat ~/.ssh/id_ed25519.pub 2>/dev/null' </dev/null 2>/dev/null | _sb_clean_pubkey || true)"
                 if [ -n "$_remote_pub" ]; then
                     printf '%s\n' "$_remote_pub" > "$_pub_file"
@@ -89,12 +78,10 @@ ssh_key_bootstrap() {
     done < "$_sig_dir/aliases"
 
     for _p in $_pids; do
-        wait "$_p" || true
+        wait "$_p" || _sb_failed=1
     done
 
     # Agregar resultados en orden estable (alfabetico por alias).
-    _sb_tty=0
-    if [ -t 0 ] && [ -t 1 ]; then _sb_tty=1; fi
     # find|sort a archivo: <(...) es bash-only, el modulo corre bajo sh.
     find "$_sig_dir" -maxdepth 1 -name '*.rc' -print | sort > "$_sig_dir/rc-list"
     while IFS= read -r _rc; do
@@ -111,38 +98,26 @@ ssh_key_bootstrap() {
                         grep -qxF "$_rp" ~/.ssh/authorized_keys 2>/dev/null || printf '%s\n' "$_rp" >> ~/.ssh/authorized_keys
                         log OK "remote key from $_a installed locally"
                     else
+                        _sb_failed=1
                         log WARN "remote key from $_a is not a valid public key, not installed"
                     fi
                 fi
                 ;;
             ok-no-pub)
-                log OK "key ensured on $_a"
+                _sb_failed=1
+                log WARN "key ensured on $_a but remote public key unavailable"
                 ;;
             auth-failed)
-                log WARN "peer $_a reachable but key auth failed -- prompting for password"
-                if [ "$_sb_tty" -eq 1 ]; then
-                    printf 'inject pubkey into %s now? [y/N] ' "$_a" >&2
-                    _sc_ans=""
-                    read -r _sc_ans </dev/tty || _sc_ans=""
-                    case "$_sc_ans" in
-                        [yY]|[yY][eE][sS])
-                            if ssh -p "${_port:-8022}" -o StrictHostKeyChecking=accept-new "${_user:-u}@${_ip}" \
-                                "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && grep -qxF '$_pubdata' ~/.ssh/authorized_keys || printf '%s\n' '$_pubdata' >> ~/.ssh/authorized_keys" </dev/tty \
-                                && ssh -p "${_port:-8022}" -o BatchMode=yes -o ConnectTimeout=5 "${_user:-u}@${_ip}" true </dev/null >/dev/null 2>&1; then
-                                log OK "key installed on $_a (verified with BatchMode)"
-                            else
-                                log WARN "key injection did not leave key auth working for $_a"
-                            fi
-                            ;;
-                        *) log INFO "pubkey injection skipped for $_a" ;;
-                    esac
-                fi
+                _sb_failed=1
+                log WARN "peer $_a reachable but key auth failed; run nina ssh-setup $_a"
                 ;;
             unreachable)
+                _sb_failed=1
                 log WARN "peer $_a unreachable (${_ip}:${_port})"
                 ;;
         esac
     done < "$_sig_dir/rc-list"
 
     rm -rf "$_sig_dir"
+    return "$_sb_failed"
 }

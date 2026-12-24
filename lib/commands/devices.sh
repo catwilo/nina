@@ -219,10 +219,7 @@ _devices_set_local() {
 _devices_create() {
     [ $# -ge 7 ] || { printf 'usage: nina devices create <node-id> <alias> <user> <port> <os> <kind> <root>\n' >&2; exit 1; }
     _nid="$1"; _alias="$2"; _user="$3"; _port="$4"; _os="$5"; _kind="$6"; _root="$7"
-    if [ -f "$NODES_DB" ] && [ -n "$(blockdb_get "$NODES_DB" node_id "$_nid")" ]; then
-        log ERROR "node-id '$_nid' already registered"; exit 1
-    fi
-    if _registry_write "$_nid" "$_alias" "$_user" "$_port" "$_os" "$_kind" "$_root"; then
+    if _registry_write "$_nid" "$_alias" "$_user" "$_port" "$_os" "$_kind" "$_root" "" create; then
         log OK "node added: $_alias ($_nid)"
     else
         log WARN "node add failed: $_alias ($_nid)"
@@ -232,7 +229,7 @@ _devices_create() {
 
 _devices_upsert() {
     [ $# -ge 2 ] || { printf 'usage: nina devices upsert <node-id> <alias> [user] [port] [os] [kind] [root]\n' >&2; exit 1; }
-    _nid="$1"; _alias="$2"; _user="${3:-u}"; _port="${4:-8022}"; _os="${5:-linux}"; _kind="${6:-laptop}"; _root="${7:-no}"
+    _nid="$1"; _alias="$2"; _user="${3:-}"; _port="${4:-}"; _os="${5:-}"; _kind="${6:-}"; _root="${7:-}"
     if _registry_write "$_nid" "$_alias" "$_user" "$_port" "$_os" "$_kind" "$_root"; then
         log OK "registry updated: $_alias ($_nid)"
     else

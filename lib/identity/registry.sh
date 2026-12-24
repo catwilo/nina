@@ -167,6 +167,20 @@ _registry_apply_identity() {
     _rw_kind="$6"
     _rw_root="$7"
     _rw_ip="${8:-}"
+    _rw_mode="${9:-upsert}"
+    _rw_existing="$(blockdb_get "$NODES_DB" node_id "$_rw_nid")"
+    if [ "$_rw_mode" = create ] && [ -n "$_rw_existing" ]; then
+        printf '[ERROR] node-id already registered: %s\n' "$_rw_nid" >&2
+        return 1
+    fi
+    case "$_rw_alias" in *[!a-zA-Z0-9_-]*) return 1 ;; esac
+    _rw_user="${_rw_user:-$(blockdb_field "$_rw_existing" user)}"
+    _rw_port="${_rw_port:-$(blockdb_field "$_rw_existing" port)}"
+    _rw_os="${_rw_os:-$(blockdb_field "$_rw_existing" os)}"
+    _rw_kind="${_rw_kind:-$(blockdb_field "$_rw_existing" kind)}"
+    _rw_root="${_rw_root:-$(blockdb_field "$_rw_existing" root)}"
+    _rw_user="${_rw_user:-u}" _rw_port="${_rw_port:-8022}" _rw_os="${_rw_os:-linux}"
+    _rw_kind="${_rw_kind:-laptop}" _rw_root="${_rw_root:-no}"
     if [ -z "$_rw_nid" ] || [ -z "$_rw_alias" ] || [ -z "$_rw_user" ] ||
        [ -z "$_rw_port" ] || [ -z "$_rw_os" ] || [ -z "$_rw_kind" ] ||
        [ -z "$_rw_root" ]; then
@@ -179,6 +193,10 @@ _registry_apply_identity() {
     _rw_owner_hk="$([ -n "$_rw_owner_blk" ] && blockdb_field "$_rw_owner_blk" hostkey || printf '')"
 
     if [ -n "$_rw_owner" ] && [ "$_rw_owner" != "$_rw_nid" ]; then
+        if [ "$_rw_mode" = create ]; then
+            printf '[ERROR] alias already registered: %s\n' "$_rw_alias" >&2
+            return 1
+        fi
         _rw_local_hk=""
         if command -v _get_host_key_fingerprint >/dev/null 2>&1; then
             _rw_local_hk="$(_get_host_key_fingerprint 127.0.0.1 "$_rw_port" "$_rw_owner_hk" 2>/dev/null || true)"
@@ -224,15 +242,6 @@ _registry_apply_identity() {
         _rw_task_prefix="N${_rw_digest}"
     fi
     _rw_short_prefix="$(blockdb_field "$_rw_prev_row" short_prefix)"
-    if [ -z "$_rw_short_prefix" ]; then
-        for _rw_letter in A B C D E F G H I J K L M N O P Q R S T U V W X Y Z; do
-            if [ -z "$(blockdb_get "$NODES_DB" short_prefix "$_rw_letter")" ]; then
-                _rw_short_prefix="$_rw_letter"
-                break
-            fi
-        done
-        [ -n "$_rw_short_prefix" ] || { printf '[ERROR] no short node letters remain\n' >&2; return 1; }
-    fi
     _rw_prev_hk=""
     [ -n "$_rw_prev_row" ] && _rw_prev_hk="$(blockdb_field "$_rw_prev_row" hostkey)"
 
@@ -249,6 +258,9 @@ _registry_apply_identity() {
         "${_rw_hk:-}" "${_rw_ip:-}" "$_rw_state" "$_rw_task_prefix" "$_rw_short_prefix")"
 
     [ "$_rw_prev_row" = "$_rw_target" ] && return 0
+    if [ -n "$_rw_owner_blk" ] && [ -z "$_rw_owner" ]; then
+        blockdb_remove "$NODES_DB" alias "$_rw_alias" || return 1
+    fi
     blockdb_upsert "$NODES_DB" node_id "$_rw_nid" "$_rw_target"
 }
 
@@ -305,7 +317,7 @@ nina_node_letter_set() {
     fi
 }
 
-# _registry_write NODE_ID ALIAS USER PORT OS KIND ROOT [IP] -- public identity API.
+# _registry_write NODE_ID ALIAS USER PORT OS KIND ROOT [IP] [MODE] -- public identity API.
 _registry_write() {
     [ "$#" -ge 7 ] || {
         printf '[ERROR] _registry_write: expected node-id, alias, user, port, os, kind and root\n' >&2

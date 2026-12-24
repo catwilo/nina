@@ -272,13 +272,13 @@ detect_tailscale_ip() {
 
 
 # is_local_ip IP -- return 0 if IP belongs to this device (or is loopback).
-# _own_devices_ip -- the IP bound to THIS node's canonical alias in devices.db.
+# _own_devices_ip -- the IP bound to THIS node's canonical alias in nodes.db.
 # This is "me" by definition even if the interface that had it is now down
 # (IPs are dynamic/router-assigned), so it complements live ifconfig lookup.
 _own_devices_ip() {
     _oda="$(node_alias 2>/dev/null)"
     [ -n "$_oda" ] || return 0
-    _odb="$(_identity_statedir)/devices.db"
+    _odb="$NODES_DB"
     [ -f "$_odb" ] || return 0
     _blk="$(blockdb_get "$_odb" alias "$_oda")"
     [ -n "$_blk" ] || return 0
@@ -351,18 +351,3 @@ node_registry_row() {
     [ -f "$NODES_DB" ] || return 0
     blockdb_get "$NODES_DB" node_id "$_nid"
 }
-
-# _registry_write NODE_ID ALIAS USER PORT PLATFORM -- single source of truth for
-# writing any row in nodes.db: this node's own identity or another
-# node's, by explicit node-id. Fails (return 1, writes nothing) if ALIAS
-# is already taken by a DIFFERENT node_id. Hostkey resolution: if NODE_ID
-# is this machine's own node_id, scans its local sshd (127.0.0.1:PORT,
-# no auth); otherwise preserves whatever hostkey the row already had
-# (never guessable for a remote node without SSH auth to it).
-# On success: writes NODES_DB via mkit's atomic flow, then commits and
-# pushes the registry repo (fixed branch chore/registry-<node-id>,
-# ff-only merge -- fails loud instead of a silent merge commit on
-# divergence), then distributes to every reachable node.
-# Fix nina#407: the working-tree branch is created and rebased onto
-# origin/main FIRST, before mkit write ever touches nodes.db, so the
-# later 'git pull --rebase' never runs against a dirty tree.

@@ -26,7 +26,9 @@ consumes the active peer inventory for remote operations.
 - lib/connection owns SSH keys, host fingerprint discovery and peer setup.
 - lib/commands maps CLI operations to the owning modules. Device identity
   actions use set-local for this node, create for create-only registration,
-  and upsert for create-or-update by node ID.
+  and upsert for create-or-update by node ID. Duplicate checks run on the
+  transaction candidate; omitted upsert fields preserve existing metadata.
+  Registration replaces an alias-only placeholder in the same transaction.
 
 Publication and peer synchronization have separate outcomes. A successful
 push survives a failed peer update. Read-only commands bypass the writer

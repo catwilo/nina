@@ -352,3 +352,28 @@ _seed_foreign_alias() {
     [ "$status" -eq 2 ]
     [[ "$output" == *'--with-id requires the local row'* ]]
 }
+
+@test "create rejects duplicate IDs and aliases in the synced candidate" {
+    _registry_write nid-first first u 22 debian server no
+    before="$(cat "$NODES_DB")"
+    run _registry_write nid-first other u 22 debian server no "" create
+    [ "$status" -ne 0 ]
+    run _registry_write nid-other first u 22 debian server no "" create
+    [ "$status" -ne 0 ]
+    [ "$(cat "$NODES_DB")" = "$before" ]
+}
+
+@test "registration replaces an alias-only row and partial upsert preserves metadata" {
+    registry_node_add first 192.0.2.3 admin 22
+    _registry_write nid-first first admin 22 debian server yes
+    [ "$(blockdb_aliases "$NODES_DB")" = first ]
+    _registry_write nid-first renamed "" "" "" "" ""
+    row="$(blockdb_get "$NODES_DB" node_id nid-first)"
+    [ "$(blockdb_field "$row" alias)" = renamed ]
+    [ "$(blockdb_field "$row" user)" = admin ]
+    [ "$(blockdb_field "$row" port)" = 22 ]
+    [ "$(blockdb_field "$row" os)" = debian ]
+    [ "$(blockdb_field "$row" kind)" = server ]
+    [ "$(blockdb_field "$row" root)" = yes ]
+    [ "$(blockdb_field "$row" ip)" = 192.0.2.3 ]
+}

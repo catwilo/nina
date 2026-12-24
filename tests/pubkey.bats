@@ -39,3 +39,13 @@ setup() {
     [ "$status" -ne 0 ]
     [ -z "$output" ]
 }
+
+@test "fleet SSH bootstrap reports unreachable active peers" {
+    nina_ensure_local_key() { NINA_SSH_PUBLIC_KEY="$BATS_TEST_TMPDIR/k.pub"; }
+    has_cmd() { return 0; }
+    reachable_ssh() { return 1; }
+    _seed_node db1 192.0.2.3 active
+    run ssh_key_bootstrap
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"db1 unreachable"* ]]
+}

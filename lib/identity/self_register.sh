@@ -1,6 +1,5 @@
 #!/bin/sh
-# self_register.sh -- register this node own identity in ts-devices.db
-# and registry.db. Tailscale-only: the canonical IP is detect_tailscale_ip.
+# self_register.sh -- register the local identity in nodes.db.
 
 # Registry synchronization is owned by registry.sh.
 
@@ -31,6 +30,9 @@ _self_register() {
             _self_alias="$(printf "%s\n" "$_self_cache_row" | cut -d"|" -f1)"
             _self_user="$(printf "%s\n"  "$_self_cache_row" | cut -d"|" -f2)"
             _self_port="$(printf "%s\n"  "$_self_cache_row" | cut -d"|" -f3)"
+            _self_os="$(printf "%s\n" "$_self_cache_row" | cut -d"|" -f4)"
+            _self_kind="$(printf "%s\n" "$_self_cache_row" | cut -d"|" -f5)"
+            _self_root="$(printf "%s\n" "$_self_cache_row" | cut -d"|" -f6)"
         fi
     fi
     if [ -z "$_self_alias" ]; then

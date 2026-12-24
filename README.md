@@ -35,7 +35,7 @@ installation directories. Keep the repository at its current path.
 |---|---|
 | `nina` | Run the full pipeline |
 | `nina self-register` | Register or update this node identity |
-| `nina ssh-setup [alias]` | Without an alias, coordinate keys with all active peers; with an alias, configure only that peer |
+| `nina ssh-setup [alias]` | Without an alias, coordinate keys with all active peers; with an alias, configure only that peer; fleet failures return nonzero |
 | `nina github-key [--check\|--add]` | Check or authorize this node key on GitHub |
 | `nina distribute` | Retry synchronization on active peers |
 | `nina status [--remote-only\|--with-id]` | Emit active nodes; optionally include the local ID |
@@ -44,7 +44,7 @@ installation directories. Keep the repository at its current path.
 
 `nina devices --help` lists inventory, connection and identity actions.
 Identity actions use familiar names: `set-local` configures this node; `create`
-registers a new ID and rejects duplicates; `upsert` creates or updates the given
+registers a new ID and rejects duplicate IDs or occupied aliases; `upsert` creates or updates the given
 ID.
 
 Every registry mutation is routed through `lib/identity/registry.sh`. The
