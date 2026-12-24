@@ -40,3 +40,15 @@ setup() {
     _machine_seed() { printf seed; }
     [ "$(node_id)" = "$(printf seed | sha256sum | cut -c1-16)" ]
 }
+
+@test "registered checksum identity is retained while new IDs require SHA-256" {
+    _machine_seed() { printf seed; }
+    legacy="$(printf seed | cksum | awk '{printf "%08x%08x\n",$1,$2}')"
+    printf 'node_id: %s\nalias: old\n' "$legacy" > "$NODES_DB"
+    [ "$(node_id)" = "$legacy" ]
+    _sha256() { return 1; }
+    [ "$(node_id)" = "$legacy" ]
+    : > "$NODES_DB"
+    run node_id
+    [ "$status" -ne 0 ]
+}

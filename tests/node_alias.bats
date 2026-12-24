@@ -159,3 +159,21 @@ DB
     [ "$status" -ne 0 ]
     [[ "$output" != *"unexpected SSH setup"* ]]
 }
+
+@test "Tailscale fallback ignores non-VPN and out-of-range addresses" {
+    command() {
+        if [ "$1" = -v ] && [ "$2" = tailscale ]; then return 1; fi
+        builtin command "$@"
+    }
+    detect_os() { printf android; }
+    ifconfig() {
+        printf 'wlan0: flags\n    inet 100.80.0.1\ntun0: flags\n    inet 100.32.0.1\ntun1: flags\n    inet 100.64.0.2\n'
+    }
+    [ "$(detect_tailscale_ip)" = 100.64.0.2 ]
+    ifconfig() {
+        printf 'tun0: flags\n    inet 100.65.0.1\ntun1: flags\n    inet 100.64.0.2\n'
+    }
+    run detect_tailscale_ip
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+}

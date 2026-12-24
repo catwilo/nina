@@ -377,3 +377,17 @@ _seed_foreign_alias() {
     [ "$(blockdb_field "$row" root)" = yes ]
     [ "$(blockdb_field "$row" ip)" = 192.0.2.3 ]
 }
+
+@test "registry rejects malformed fields and unverified alias takeover" {
+    _registry_write nid-first first u 22 debian server no
+    before="$(cat "$NODES_DB")"
+    run registry_node_update first port 65536
+    [ "$status" -ne 0 ]
+    run registry_node_update first ip 100.64.256.1
+    [ "$status" -ne 0 ]
+    run registry_node_update first user $'u\nstate: suspended'
+    [ "$status" -ne 0 ]
+    run _registry_write nid-other first u 22 debian server no
+    [ "$status" -ne 0 ]
+    [ "$(cat "$NODES_DB")" = "$before" ]
+}

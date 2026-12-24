@@ -52,3 +52,25 @@ nina_ensure_local_key() {
     NINA_SSH_PUBLIC_KEY="$_nk_public"
     export NINA_SSH_PRIVATE_KEY NINA_SSH_PUBLIC_KEY
 }
+
+# Shared local/remote authorized_keys update. A bounded portable lock
+# serializes the read/check/append operation across incoming peers.
+_ssh_authorize_command() {
+    cat <<'COMMAND'
+IFS= read -r key || exit 1
+[ -n "$key" ] || exit 1
+mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || exit 1
+file="$HOME/.ssh/authorized_keys"
+lock="$file.nina-lock"
+attempt=0
+until mkdir "$lock" 2>/dev/null; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 10 ] || { printf 'authorized_keys lock busy: %s\n' "$lock" >&2; exit 1; }
+    sleep 1
+done
+trap 'rmdir "$lock"' EXIT
+trap 'exit 1' HUP INT TERM
+touch "$file" && chmod 600 "$file" || exit 1
+grep -qxF "$key" "$file" || printf '%s\n' "$key" >> "$file"
+COMMAND
+}

@@ -157,6 +157,28 @@ _registry_transaction() (
     exit 1
 )
 
+# Validate values before they enter the newline-delimited registry or SSH arguments.
+_registry_validate_field() {
+    case "$1" in
+        alias|node_id|user|os|kind)
+            case "$2" in ''|[-]*|*[!a-zA-Z0-9_.-]*) return 1 ;; esac
+            if [ "$1" = alias ]; then
+                case "$2" in *[!a-zA-Z0-9_-]*) return 1 ;; esac
+            fi
+            ;;
+        port)
+            case "$2" in ''|*[!0-9]*) return 1 ;; esac
+            [ "${#2}" -le 5 ] && [ "$2" -ge 1 ] && [ "$2" -le 65535 ] || return 1
+            ;;
+        ip)
+            printf '%s\n' "$2" | awk -F. 'NF != 4 {exit 1} {for(i=1;i<=4;i++) if ($i !~ /^[0-9]+$/ || $i>255) exit 1} END {if (NR != 1) exit 1}' || return 1
+            ;;
+        root) case "$2" in yes|no) ;; *) return 1 ;; esac ;;
+        state) case "$2" in active|suspended) ;; *) return 1 ;; esac ;;
+        *) return 1 ;;
+    esac
+}
+
 # _registry_apply_identity -- mutate the candidate database for one identity.
 _registry_apply_identity() {
     _rw_nid="$1"
@@ -173,7 +195,6 @@ _registry_apply_identity() {
         printf '[ERROR] node-id already registered: %s\n' "$_rw_nid" >&2
         return 1
     fi
-    case "$_rw_alias" in *[!a-zA-Z0-9_-]*) return 1 ;; esac
     _rw_user="${_rw_user:-$(blockdb_field "$_rw_existing" user)}"
     _rw_port="${_rw_port:-$(blockdb_field "$_rw_existing" port)}"
     _rw_os="${_rw_os:-$(blockdb_field "$_rw_existing" os)}"
@@ -188,6 +209,18 @@ _registry_apply_identity() {
         return 1
     fi
 
+    _registry_validate_field node_id "$_rw_nid" &&
+        _registry_validate_field alias "$_rw_alias" &&
+        _registry_validate_field user "$_rw_user" &&
+        _registry_validate_field port "$_rw_port" &&
+        _registry_validate_field os "$_rw_os" &&
+        _registry_validate_field kind "$_rw_kind" &&
+        _registry_validate_field root "$_rw_root" || {
+        printf '[ERROR] invalid identity fields\n' >&2
+        return 1
+    }
+    if [ -n "$_rw_ip" ]; then _registry_validate_field ip "$_rw_ip" || return 1; fi
+
     _rw_owner_blk="$(blockdb_get "$NODES_DB" alias "$_rw_alias")"
     _rw_owner="$([ -n "$_rw_owner_blk" ] && blockdb_field "$_rw_owner_blk" node_id || printf '')"
     _rw_owner_hk="$([ -n "$_rw_owner_blk" ] && blockdb_field "$_rw_owner_blk" hostkey || printf '')"
@@ -198,14 +231,11 @@ _registry_apply_identity() {
             return 1
         fi
         _rw_local_hk=""
-        if command -v _get_host_key_fingerprint >/dev/null 2>&1; then
+        if [ "$_rw_nid" = "$(node_id)" ] && command -v _get_host_key_fingerprint >/dev/null 2>&1; then
             _rw_local_hk="$(_get_host_key_fingerprint 127.0.0.1 "$_rw_port" "$_rw_owner_hk" 2>/dev/null || true)"
         fi
         _rw_can_claim=0
-        if [ -z "$_rw_owner_hk" ]; then
-            _rw_can_claim=1
-            printf '[INFO] registry: reclaiming alias "%s" (existing row has no hostkey)\n' "$_rw_alias" >&2
-        elif [ -n "$_rw_local_hk" ] && [ "$_rw_local_hk" = "$_rw_owner_hk" ]; then
+        if [ -n "$_rw_local_hk" ] && [ "$_rw_local_hk" = "$_rw_owner_hk" ]; then
             _rw_can_claim=1
             printf '[INFO] registry: reclaiming alias "%s" (hostkey matches this node)\n' "$_rw_alias" >&2
         fi
@@ -340,12 +370,10 @@ _registry_apply_add() {
         printf '[ERROR] registry add requires alias, ip, user and port\n' >&2
         return 1
     }
-    case "$_rna_alias" in
-        *[!a-zA-Z0-9_-]*)
-            printf '[ERROR] invalid node alias: %s\n' "$_rna_alias" >&2
-            return 1
-            ;;
-    esac
+    _registry_validate_field alias "$_rna_alias" && _registry_validate_field ip "$_rna_ip" &&
+        _registry_validate_field user "$_rna_user" && _registry_validate_field port "$_rna_port" || {
+        printf '[ERROR] invalid registry add fields\n' >&2; return 1
+    }
     [ -z "$(blockdb_get "$NODES_DB" alias "$_rna_alias")" ] || {
         printf '[ERROR] alias already exists: %s\n' "$_rna_alias" >&2
         return 1
@@ -391,28 +419,11 @@ _registry_apply_fields() {
                 return 1
                 ;;
         esac
-        [ -n "$_rnf_value" ] || {
-            printf '[ERROR] empty value for registry field: %s\n' "$_rnf_field" >&2
+        _registry_validate_field "$_rnf_field" "$_rnf_value" || {
+            printf '[ERROR] invalid registry field: %s\n' "$_rnf_field" >&2
             return 1
         }
-        if [ "$_rnf_field" = state ]; then
-            case "$_rnf_value" in
-                active|suspended) ;;
-                *)
-                    printf '[ERROR] invalid node state: %s\n' "$_rnf_value" >&2
-                    return 1
-                    ;;
-            esac
-        fi
-        if [ "$_rnf_field" = alias ]; then
-            case "$_rnf_value" in
-                *[!a-zA-Z0-9_-]*)
-                    printf '[ERROR] invalid node alias: %s\n' "$_rnf_value" >&2
-                    return 1
-                    ;;
-            esac
-            _rnf_new_alias="$_rnf_value"
-        fi
+        if [ "$_rnf_field" = alias ]; then _rnf_new_alias="$_rnf_value"; fi
 
         _rnf_row="$(printf '%s\n' "$_rnf_row" | awk \
             -v f="$_rnf_field" -v v="$_rnf_value" '

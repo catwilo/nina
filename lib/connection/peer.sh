@@ -44,12 +44,7 @@ _do_ssh_setup() {
         printf '%s\n' "$_ps_pubcontent" |
             ssh -F /dev/null -i "$NINA_SSH_PRIVATE_KEY" \
                 -o IdentitiesOnly=yes -p "$_ps_port" "$_ps_user@$_ps_ip" \
-                'IFS= read -r pubkey || exit 1
-                 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" &&
-                 touch "$HOME/.ssh/authorized_keys" &&
-                 { grep -qxF "$pubkey" "$HOME/.ssh/authorized_keys" 2>/dev/null ||
-                   printf "%s\n" "$pubkey" >> "$HOME/.ssh/authorized_keys"; } &&
-                 chmod 600 "$HOME/.ssh/authorized_keys"' || {
+                "$(_ssh_authorize_command)" || {
                 log ERROR "manual key installation failed"
                 return 1
             }

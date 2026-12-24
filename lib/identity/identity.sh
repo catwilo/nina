@@ -216,7 +216,7 @@ _sha256() {
     elif command -v openssl >/dev/null 2>&1; then
         openssl dgst -sha256 | awk '{print $NF}'
     else
-        cksum | awk '{printf "%08x%08x\n",$1,$2}'
+        return 1
     fi
 }
 
@@ -237,46 +237,50 @@ _local_ips() {
 }
 
 
-# detect_tailscale_ip -- print this node's 100.* tailscale IP, or empty.
-#
-# Technique depends on the OS. The 100.64.0.0/10 CGNAT range is used
-# exclusively by Tailscale; no other legitimate network can produce it,
-# so matching "inet 100." is safe.
-#
-#   Android/Termux:   `ifconfig` only. Android hides VPN interfaces from
-#                     unprivileged processes through every other path
-#                     (`ip addr`, `tailscale ip` when the CLI is absent),
-#                     but the toybox ifconfig enumerates tun1/tun0 live.
-#                     This is the one technique that works on a phone
-#                     without root.
-#   Linux/Debian/macOS: `tailscale ip -4` (authoritative when the CLI is
-#                     installed) -> `ip -4 -o addr show` -> `ifconfig`
-#                     (last resort for hosts without iproute2).
+# Select one distinct IPv4 address in the shared CGNAT range.
+_tailscale_unique_ip() {
+    awk -F. '
+        NF == 4 && $1 == 100 && $2 ~ /^[0-9]+$/ &&
+        $2 >= 64 && $2 <= 127 && $3 ~ /^[0-9]+$/ &&
+        $3 <= 255 && $4 ~ /^[0-9]+$/ && $4 <= 255 {
+            if (!seen[$0]++) { count++; address=$0 }
+        }
+        END { if (count == 1) print address; else if (count > 1) exit 1 }
+    '
+}
+
+# Prefer the Tailscale CLI. Reject ambiguous VPN addresses on fallback.
 detect_tailscale_ip() {
-    _ts_ip=""
-    _ts_os="$(detect_os 2>/dev/null || printf 'linux')"
+    if command -v tailscale >/dev/null 2>&1; then
+        _ts_output="$(tailscale ip -4)" || return 1
+        printf '%s\n' "$_ts_output" | _tailscale_unique_ip
+        return $?
+    fi
+    _ts_os="$(detect_os)"
     case "$_ts_os" in
-        android|ios)
-            if command -v ifconfig >/dev/null 2>&1; then
-                _ts_ip="$(ifconfig 2>/dev/null | awk '/inet 100\./ {print $2; exit}')"
-            fi
-            ;;
-        *)
-            if command -v tailscale >/dev/null 2>&1; then
-                _ts_ip="$(tailscale ip -4 2>/dev/null | awk 'NR==1 && /^100\./ {print; exit}')"
-            fi
-            if [ -z "$_ts_ip" ] && command -v ip >/dev/null 2>&1; then
-                _ts_ip="$(ip -4 -o addr show 2>/dev/null | awk '$4 ~ /^100\./ {split($4,a,"/"); print a[1]; exit}')"
-            fi
-            if [ -z "$_ts_ip" ] && command -v ifconfig >/dev/null 2>&1; then
-                _ts_ip="$(ifconfig 2>/dev/null | awk '/inet 100\./ {print $2; exit}')"
-            fi
-            ;;
+        android|ios|macos) _ts_pattern='^(tun|utun|tailscale)[0-9]+$' ;;
+        *) _ts_pattern='^tailscale[0-9]+$' ;;
     esac
-    case "$_ts_ip" in
-        100.*) printf '%s\n' "$_ts_ip" ;;
-        *) printf '' ;;
-    esac
+    if command -v ip >/dev/null 2>&1 && [ "$_ts_os" != android ] && [ "$_ts_os" != ios ]; then
+        if _ts_output="$(ip -4 -o addr show)"; then
+            _ts_candidates="$(printf '%s\n' "$_ts_output" | awk -v pattern="$_ts_pattern" '$2 ~ pattern {split($4,a,"/"); print a[1]}')"
+            if [ -n "$_ts_candidates" ]; then
+                printf '%s\n' "$_ts_candidates" | _tailscale_unique_ip
+                return $?
+            fi
+        fi
+    fi
+    if command -v ifconfig >/dev/null 2>&1; then
+        _ts_output="$(ifconfig)" || return 1
+        printf '%s\n' "$_ts_output" | awk -v pattern="$_ts_pattern" '
+            /^[^[:space:]]/ { iface=$1; sub(/:$/, "", iface) }
+            iface ~ pattern {
+                for (i=1; i<NF; i++) if ($i == "inet") {
+                    address=$(i+1); sub(/^addr:/,"",address); print address
+                }
+            }
+        ' | _tailscale_unique_ip
+    fi
 }
 
 
@@ -309,10 +313,28 @@ node_id() {
     _id_seed="$(_machine_seed && printf .)" || return 1
     _id_seed="${_id_seed%.}"
     [ -n "$_id_seed" ] || return 1
-    _id_digest="$(printf '%s' "$_id_seed" | _sha256)" || return 1
-    case "$_id_digest" in *[!0-9a-f]*|'') return 1 ;; esac
-    [ "${#_id_digest}" -ge 16 ] || return 1
-    printf '%s\n' "$_id_digest" | cut -c1-16
+    _id_digest="$(printf '%s' "$_id_seed" | _sha256)" || _id_digest=""
+    _id_canonical=""
+    case "$_id_digest" in
+        *[!0-9a-f]*|'') ;;
+        *) [ "${#_id_digest}" -eq 64 ] && _id_canonical="$(printf '%s' "$_id_digest" | cut -c1-16)" ;;
+    esac
+    # Keep historical registered checksum IDs stable. New nodes require SHA-256.
+    if [ -f "$NODES_DB" ]; then
+        if [ -n "$_id_canonical" ] && [ -n "$(blockdb_get "$NODES_DB" node_id "$_id_canonical")" ]; then
+            printf '%s\n' "$_id_canonical"
+            return 0
+        fi
+        if command -v cksum >/dev/null 2>&1; then
+            _id_legacy="$(printf '%s' "$_id_seed" | cksum | awk '{printf "%08x%08x\n",$1,$2}')"
+            if [ -n "$_id_legacy" ] && [ -n "$(blockdb_get "$NODES_DB" node_id "$_id_legacy")" ]; then
+                printf '%s\n' "$_id_legacy"
+                return 0
+            fi
+        fi
+    fi
+    [ -n "$_id_canonical" ] || { printf '[ERROR] SHA-256 unavailable for node identity\n' >&2; return 1; }
+    printf '%s\n' "$_id_canonical"
 }
 
 # detect_os -- best-effort OS slug for this node.

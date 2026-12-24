@@ -18,106 +18,57 @@ _sb_clean_pubkey() {
     return 1
 }
 
-ssh_key_bootstrap() {
-    nina_ensure_local_key || return $?
-    _pub="$NINA_SSH_PUBLIC_KEY"
+ssh_key_bootstrap() (
+    nina_ensure_local_key || exit $?
+    [ -s "$NODES_DB" ] || { log INFO "no peers registered"; exit 0; }
+    has_cmd nya || { log WARN "nya unavailable"; exit 1; }
 
-    _db="$NODES_DB"
-    [ -f "$_db" ] && [ -s "$_db" ] || { log INFO "no peers registered"; return 0; }
-    has_cmd nya || { log WARN "nya unavailable"; return 1; }
-
-    _my_alias="$(node_alias 2>/dev/null || true)"
-    _aliases="$(blockdb_aliases "$_db")"
-
-    # Fan-out paralelo por peer: cada worker maneja un nodo (probe TCP,
-    # append del pubkey local, fetch del pubkey remoto) y escribe un
-    # archivo de resultado por peer. El padre agrega los resultados en
-    # orden estable. El append al authorized_keys LOCAL se hace en el
-    # padre (despues del wait) porque workers concurrentes competirian
-    # por el mismo archivo sin lock.
-    _sig_dir="$(mktemp -d "${TMPDIR:-/tmp}/nina-bootstrap.XXXXXX")" || return 1
-    _remote_pubs_dir="$_sig_dir/pubs"
-    mkdir -p "$_remote_pubs_dir"
-    printf '%s\n' "$_aliases" > "$_sig_dir/aliases"
-
-    _pids=""
+    _sb_dir="$(mktemp -d "${TMPDIR:-/tmp}/nina-bootstrap.XXXXXX")" || exit 1
+    trap 'rm -rf "$_sb_dir"' EXIT
+    _sb_local="$(node_alias)" || exit 1
+    _sb_command="$(_ssh_authorize_command)" || exit 1
+    blockdb_aliases "$NODES_DB" > "$_sb_dir/aliases" || exit 1
+    _sb_pids=""
     _sb_failed=0
-    while IFS= read -r _ka; do
-        [ -n "$_ka" ] || continue
-        [ "$_ka" = "$_my_alias" ] && continue
-        _ka_blk="$(blockdb_get "$_db" alias "$_ka")"
-        [ -n "$_ka_blk" ] || continue
-        _ka_st="$(blockdb_field "$_ka_blk" state)"; _ka_st="${_ka_st:-active}"
-        [ "$_ka_st" = "active" ] || continue
-        _ka_ip="$(blockdb_field "$_ka_blk" ip 2>/dev/null || true)"
-        _ka_port="$(blockdb_field "$_ka_blk" port 2>/dev/null || true)"
-        [ -n "$_ka_port" ] || _ka_port=8022
-        _ka_user="$(blockdb_field "$_ka_blk" user 2>/dev/null || true)"
-        [ -n "$_ka_user" ] || _ka_user=u
-        _rc_file="$_sig_dir/$_ka.rc"
-        _pub_file="$_remote_pubs_dir/$_ka.pub"
 
+    # Exchange keys concurrently, then install incoming keys serially.
+    while IFS= read -r _sb_alias; do
+        [ -n "$_sb_alias" ] && [ "$_sb_alias" != "$_sb_local" ] || continue
+        _sb_row="$(blockdb_get "$NODES_DB" alias "$_sb_alias")"
+        _sb_state="$(blockdb_field "$_sb_row" state)"
+        [ "${_sb_state:-active}" = active ] || continue
+        _sb_ip="$(blockdb_field "$_sb_row" ip)"
+        _sb_port="$(blockdb_field "$_sb_row" port)"
+        _sb_port="${_sb_port:-8022}"
         (
-            if [ -z "$_ka_ip" ] || ! reachable_ssh "$_ka_ip" "$_ka_port"; then
-                printf 'unreachable\t%s\t%s\t%s\t%s\n' "$_ka" "$_ka_ip" "$_ka_port" "$_ka_user" > "$_rc_file"
-                exit 0
+            if [ -z "$_sb_ip" ] || ! reachable_ssh "$_sb_ip" "$_sb_port"; then
+                log WARN "peer $_sb_alias unreachable ($_sb_ip:$_sb_port)"
+                exit 1
             fi
-            if nya --stdin "$_ka" 'IFS= read -r key && mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && { grep -qxF "$key" ~/.ssh/authorized_keys || printf "%s\n" "$key" >> ~/.ssh/authorized_keys; }' <"$_pub" >/dev/null 2>&1; then
-                _remote_pub="$(nya "$_ka" 'cat ~/.ssh/id_ed25519.pub 2>/dev/null' </dev/null 2>/dev/null | _sb_clean_pubkey || true)"
-                if [ -n "$_remote_pub" ]; then
-                    printf '%s\n' "$_remote_pub" > "$_pub_file"
-                    printf 'ok\t%s\n' "$_ka" > "$_rc_file"
-                else
-                    printf 'ok-no-pub\t%s\n' "$_ka" > "$_rc_file"
-                fi
-            else
-                printf 'auth-failed\t%s\t%s\t%s\t%s\n' "$_ka" "$_ka_ip" "$_ka_port" "$_ka_user" > "$_rc_file"
+            if ! nya --stdin "$_sb_alias" "$_sb_command" < "$NINA_SSH_PUBLIC_KEY"; then
+                log WARN "key setup failed on $_sb_alias; run nina ssh-setup $_sb_alias"
+                exit 1
+            fi
+            _sb_remote="$(nya "$_sb_alias" 'cat ~/.ssh/id_ed25519.pub' </dev/null)" || exit 1
+            if ! printf '%s\n' "$_sb_remote" | _sb_clean_pubkey > "$_sb_dir/$_sb_alias.pub"; then
+                log WARN "remote public key unavailable from $_sb_alias"
+                exit 1
             fi
         ) &
-        _pids="$_pids $!"
-    done < "$_sig_dir/aliases"
+        _sb_pids="$_sb_pids $!"
+    done < "$_sb_dir/aliases"
 
-    for _p in $_pids; do
-        wait "$_p" || _sb_failed=1
+    for _sb_pid in $_sb_pids; do
+        wait "$_sb_pid" || _sb_failed=1
     done
-
-    # Agregar resultados en orden estable (alfabetico por alias).
-    # find|sort a archivo: <(...) es bash-only, el modulo corre bajo sh.
-    find "$_sig_dir" -maxdepth 1 -name '*.rc' -print | sort > "$_sig_dir/rc-list"
-    while IFS= read -r _rc; do
-        [ -f "$_rc" ] || continue
-        _tab="$(printf "\t")"
-        IFS="$_tab" read -r _st _a _ip _port _user < "$_rc"
-        case "$_st" in
-            ok)
-                log OK "key ensured on $_a"
-                _pf="$_remote_pubs_dir/$_a.pub"
-                if [ -s "$_pf" ]; then
-                    mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys
-                    if _rp="$(_sb_clean_pubkey < "$_pf")"; then
-                        grep -qxF "$_rp" ~/.ssh/authorized_keys 2>/dev/null || printf '%s\n' "$_rp" >> ~/.ssh/authorized_keys
-                        log OK "remote key from $_a installed locally"
-                    else
-                        _sb_failed=1
-                        log WARN "remote key from $_a is not a valid public key, not installed"
-                    fi
-                fi
-                ;;
-            ok-no-pub)
-                _sb_failed=1
-                log WARN "key ensured on $_a but remote public key unavailable"
-                ;;
-            auth-failed)
-                _sb_failed=1
-                log WARN "peer $_a reachable but key auth failed; run nina ssh-setup $_a"
-                ;;
-            unreachable)
-                _sb_failed=1
-                log WARN "peer $_a unreachable (${_ip}:${_port})"
-                ;;
-        esac
-    done < "$_sig_dir/rc-list"
-
-    rm -rf "$_sig_dir"
-    return "$_sb_failed"
-}
+    for _sb_pub in "$_sb_dir"/*.pub; do
+        [ -s "$_sb_pub" ] || continue
+        if sh -c "$_sb_command" < "$_sb_pub"; then
+            log OK "keys exchanged with $(basename "$_sb_pub" .pub)"
+        else
+            log WARN "local key installation failed: $(basename "$_sb_pub" .pub)"
+            _sb_failed=1
+        fi
+    done
+    exit "$_sb_failed"
+)

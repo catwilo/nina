@@ -45,3 +45,11 @@ Every registry transaction fills missing letters A-Z in registry order,
 including suspended nodes, and rejects duplicate or invalid letters.
 Existing letters remain stable on updates. Manual reassignment, including by node alias, checks uniqueness in the
 registry transaction. Consumers read it through `nina identity letter`.
+
+Tailscale discovery prefers its CLI, then VPN interfaces with one unique
+CGNAT address. Registry identity fields are validated before mutation.
+An occupied alias requires matching local host identity or explicit consent.
+New node IDs require SHA-256; registered historical checksum IDs remain
+valid so existing task prefixes and registry identities survive upgrades.
+SSH exchanges keys in parallel and serializes authorized_keys updates
+through a portable lock shared by local and remote exchange paths.
